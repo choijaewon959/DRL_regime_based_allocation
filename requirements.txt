@@ -1,0 +1,15 @@
+# Data and feature preparation
+numpy
+pandas
+yfinance
+pandas-datareader
+scikit-learn
+
+# Regime detection and deep reinforcement learning
+jumpmodels
+gymnasium
+stable-baselines3
+
+# Analysis and notebooks
+matplotlib
+jupyterlab
