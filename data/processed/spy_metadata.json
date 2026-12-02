@@ -1,0 +1,19 @@
+{
+  "ticker": "SPY",
+  "start_inclusive": "1993-01-29",
+  "end_exclusive": "2026-12-02",
+  "download_start": "1993-01-15",
+  "collected_at_utc": "2026-12-02T20:12:05.190444+00:00",
+  "first_date": "1993-02-01",
+  "last_date": "2026-12-01",
+  "rows": 8517,
+  "sources": {
+    "prices": "Yahoo Finance via yfinance",
+    "yields": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS3MO&cosd=1993-01-15&coed=2026-12-01"
+  },
+  "versions": {
+    "pandas": "3.1.2",
+    "yfinance": "1.8.0"
+  },
+  "cash_return_formula": "previous equity-session yield / (100 * 252)"
+}

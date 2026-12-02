@@ -11,7 +11,7 @@ A five-day mini project extending [Shu et al. (2024)](https://arxiv.org/html/240
 
 ## Setup
 
-Create and activate a Python virtual environment, then install the dependencies:
+Use Python 3.10 or newer. Create and activate a virtual environment, then install the dependencies:
 
 ```bash
 python3 -m venv .venv
@@ -25,4 +25,15 @@ Use adjusted SPY prices from Yahoo Finance and 3-month Treasury yields from FRED
 
 Compare against buy-and-hold, binary jump-model allocation and a simple fractional rule using chronological splits, past-only preprocessing and next-period returns. Report cumulative returns, Sharpe ratio, maximum drawdown and turnover, with equity and allocation plots.
 
-This repository currently contains the project scaffold; experiment code will be added under `src/` and `notebooks/`.
+## Collect data
+
+```bash
+python src/data_collector.py --ticker SPY --start 1993-01-29
+```
+
+Add `--end YYYY-MM-DD` for a fixed, exclusive end date. Source downloads are saved
+under `data/raw/`; aligned daily returns and collection metadata are saved under
+`data/processed/`. See `data/README.md` for column definitions and return timing.
+
+Open `notebooks/01_data_collection.ipynb` to collect, inspect and plot the data.
+Regime detection and DRL training will be added later.
