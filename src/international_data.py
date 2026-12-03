@@ -4,11 +4,11 @@ Shu, Yu and Mulvey (2024, section 2) test the regime rule separately on the S&P 
 DAX and Nikkei 225, each in local currency with its own country's 3-month bill. The
 registry below names the Bloomberg series for each market. `load_market` reads a
 saved parquet and refuses one whose metadata names any other series, so a price-only
-index (SPX, DAXK, NKY) or a bill price can never stand in. With USE_BBG=true the
-command refreshes the parquet from a logged-in Terminal first:
+index (SPX, DAXK, NKY) or a bill price can never stand in. Data mode comes from USE_BBG. With a logged-in Terminal, true refreshes
+the selected snapshots. False checks the saved snapshots offline.
 
-    uv run python -m src.international_data                       # offline check
-    $env:USE_BBG = "true"; uv run python -m src.international_data --markets de jp
+    uv run --env-file .env python -m src.international_data
+    uv run --env-file .env python -m src.international_data --markets us
 
 Return timing comes from `src.market_data.prepare_daily_data`, so every market has
 the U.S. schema: the cash return on date t is the bill yield known at t-1 over
@@ -21,37 +21,35 @@ import argparse
 import json
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from src.bbg_collector import BBG_RAW
 from src.market_data import (
     BILL_YIELD_TICKER,
-    DAILY_COLUMNS,
     DEFAULT_DATA_DIR,
     PARQUET_SUFFIX,
+    PRICE_FIELD,
     TOTAL_RETURN_TICKER,
     DatasetError,
+    load_daily,
     metadata_path,
     prepare_daily_data,
+    validate_daily,
 )
 from src.settings import Settings
 
-PRICE_FIELD = "PX_LAST"
+# Total-return levels already incorporate dividends and splits. Disable Terminal adjustments.
+BBG_RAW = {"CshAdjNormal": False, "CshAdjAbnormal": False, "CapChg": False}
 BLOOMBERG_DIR = DEFAULT_DATA_DIR / "bloomberg"
 DEFAULT_START = date(1970, 1, 1)  # earlier than every series; Bloomberg returns what exists
 # The longest exchange closure in these markets is Japan's ten-day Golden Week of 2019.
 # A series whose last value is older than this is a dead feed, not a holiday.
 STALE_AFTER = timedelta(days=14)
-# 3-month bill yields in these markets have stayed far inside this since 1970. A bill
-# price (near 100) saved under a yield field fails it.
-MAX_ABS_YIELD_PCT = 25.0
 TMP_SUFFIX = ".tmp"
 CASH_RETURN_FORMULA = "previous equity-session yield / (100 * 252)"
 
@@ -120,54 +118,22 @@ MARKETS: dict[Market, MarketSource] = {
 }
 
 
-def validate_daily(daily: pd.DataFrame, label: str) -> None:
-    """Check the daily schema and value ranges at a file or Bloomberg boundary.
-
-    Raises:
-        DatasetError: On missing columns, unordered dates, non-finite values,
-            non-positive levels or a yield outside +/-MAX_ABS_YIELD_PCT.
-    """
-    if missing := sorted(set(DAILY_COLUMNS) - set(daily.columns)):
-        raise DatasetError(f"{label} is missing columns {missing}")
-    if not daily.index.is_monotonic_increasing or daily.index.has_duplicates:
-        raise DatasetError(f"{label} must have unique, increasing dates.")
-    values = daily.loc[:, list(DAILY_COLUMNS)].to_numpy(dtype=float)
-    if not np.isfinite(values).all():
-        raise DatasetError(f"{label} has missing or infinite values.")
-    if (daily["adjusted_close"] <= 0).any():
-        raise DatasetError(f"{label} has a non-positive index level.")
-    if (daily["treasury_yield_pct"].abs() > MAX_ABS_YIELD_PCT).any():
-        raise DatasetError(f"{label} has a bill yield beyond {MAX_ABS_YIELD_PCT}%; is it a price?")
+def configured_markets(us_parquet: Path) -> dict[Market, MarketSource]:
+    """Resolve the configured U.S. filename and the two standard sibling snapshots."""
+    if us_parquet.name == MARKETS[Market.US].parquet_path(us_parquet.parent).name:
+        return MARKETS
+    metadata_path(us_parquet)  # Validate the filename before a Terminal request.
+    if any(source.parquet_path(us_parquet.parent) == us_parquet for market, source in MARKETS.items() if market != Market.US):
+        raise DatasetError(f"{us_parquet} is reserved for a foreign market.")
+    return {**MARKETS, Market.US: replace(MARKETS[Market.US], stem=us_parquet.name.removesuffix(PARQUET_SUFFIX))}
 
 
 def load_market(source: MarketSource, folder: Path = BLOOMBERG_DIR) -> pd.DataFrame:
-    """Read one market's saved daily dataset. Never touches the network.
-
-    Raises:
-        DatasetError: If the parquet or its metadata is missing, the metadata names
-            other series, the coverage it records differs from the file (an
-            interrupted refresh), or the frame fails `validate_daily`.
-    """
-    path = source.parquet_path(folder)
-    sidecar = metadata_path(path)
-    if not path.exists() or not sidecar.exists():
-        raise DatasetError(
-            f"Need {path} and {sidecar.name}. Run `uv run python -m src.international_data` "
-            "with USE_BBG=true on a Terminal machine, or copy the files in."
-        )
-    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
-    # Sidecars written before `yield_field` existed (the U.S. one) pulled the bill's PX_LAST.
-    named = (metadata.get("ticker"), metadata.get("yield_ticker"), metadata.get("yield_field", PRICE_FIELD))
-    expected = (source.index_ticker, source.yield_ticker, source.yield_field)
-    if named != expected:
-        raise DatasetError(f"{sidecar.name} names {named}; {source.name} needs {expected}.")
-    daily = pd.read_parquet(path)
-    validate_daily(daily, path.name)
-    recorded = (metadata.get("rows"), metadata.get("first_date"), metadata.get("last_date"))
-    actual = (len(daily), daily.index[0].date().isoformat(), daily.index[-1].date().isoformat())
-    if recorded != actual:
-        raise DatasetError(f"{path.name} holds {actual} but {sidecar.name} records {recorded}.")
-    return daily
+    """Read the registry snapshot and verify its series, schema and recorded coverage."""
+    return load_daily(
+        source.parquet_path(folder), index_ticker=source.index_ticker, yield_ticker=source.yield_ticker,
+        yield_field=source.yield_field, require_coverage=True,
+    )
 
 
 def bloomberg_history(ticker: str, field: str, start: date, end: date) -> pd.Series:
@@ -334,11 +300,10 @@ def main() -> int:
     parser.add_argument("--data-dir", type=Path, help="Default: the folder of BBG_PARQUET.")
     args = parser.parse_args()
     settings = Settings.from_env()
-    # One folder for all three markets, the one the U.S. pipeline reads, so a refresh
-    # here never writes a copy that `src.prepare_data` would not see.
     folder = args.data_dir or settings.parquet_path.parent
+    sources = MARKETS if args.data_dir is not None else configured_markets(settings.parquet_path)
     for market in args.markets:
-        source = MARKETS[market]
+        source = sources[market]
         try:
             if settings.use_bbg:
                 end = args.end

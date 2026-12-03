@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from src.international_data import MARKETS
+from src.international_data import configured_markets
 from src.settings import PROJECT_ROOT, Settings
 
 
@@ -31,10 +31,10 @@ def run_project(seeds: list[int], workers: int, results_root: Path) -> Path:
     def run(module: str, *args: str) -> None:
         subprocess.run([sys.executable, "-m", module, *args], cwd=PROJECT_ROOT, env=env, check=True)
 
-    run("src.international_data", "--data-dir", str(data_dir))
+    run("src.international_data")
     # Refuse stale checkpoints after a Terminal refresh or a training code change.
     # Exclude reporting code so a figure can be regenerated without retraining.
-    inputs = [spec.parquet_path(data_dir) for spec in MARKETS.values()]
+    inputs = [spec.parquet_path(data_dir) for spec in configured_markets(parquet).values()]
     inputs += [PROJECT_ROOT / "src" / name for name in (
         "features.py", "regimes.py", "market_frame.py", "backtest.py", "env.py", "train.py",
         "international.py")]

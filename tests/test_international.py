@@ -13,11 +13,11 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.bbg_collector import BBG_RAW
 from src.env import MdpConfig, StateSet
 from src.evaluate import EvaluationError
 from src.international import StudyError, check_feasible, evaluate_market, frozen_design
 from src.international_data import (
+    BBG_RAW,
     MARKETS,
     PRICE_FIELD,
     Market,

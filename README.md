@@ -16,6 +16,8 @@ The command trains and evaluates all three markets and writes a self-contained p
 
 **Data mode.** Leave `USE_BBG=false` in `.env` to run offline from the three committed parquet snapshots. Set it to `true` to refresh them on a Windows machine with a logged-in Bloomberg Terminal. Training and evaluation always read parquet. The snapshots include dividend reinvestment and constituent split adjustments. Germany uses the quoted mid yield on its three-month bill. [Tickers, fields and coverage](data/README.md)
 
+To prepare or check data on its own, use `uv run --env-file .env python -m src.international_data`. Append `--markets us` for just the S&P 500. This command replaces the former U.S.-only `src.prepare_data` and `src.bbg_collector` workflow.
+
 **Notebook.** Open [the final notebook](notebooks/02_results.ipynb), choose the seeds in the first code cell, and run all cells. It runs the same pipeline, shows a trained network's five action values, reconstructs a trade, and connects the resulting allocations to the three-market comparison.
 
 ```powershell
