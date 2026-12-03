@@ -4,7 +4,7 @@
 
 This is a deep reinforcement learning project. The paper (Shu, Yu and Mulvey 2024) supplies the problem, the three features and a regime signal. The work and the talk are about the agent: how the allocation problem is posed as an MDP, how the agent is trained, what it learns and whether that holds out of sample. The paper's pipeline is built once, as cheaply as possible, and then frozen as an input.
 
-**Status, 2026-12-02.** Step 0 is done except for one install. `pyproject.toml` and `uv.lock` pin every dependency, and `src/bbg_collector.py` (step 1) is written and tested offline. The Bloomberg pull itself has not run yet. It runs on the Windows machine with the Terminal, see the README. `stable-baselines3` and `jupyterlab` are locked but not yet installed on the Mac, because its disk was full when the environment was built.
+**Status, 2026-12-02.** Steps 0 to 6 are built. The Bloomberg snapshots for the U.S., Germany and Japan are committed. The U.S. pipeline runs end to end: data, features, online regimes, accounting, environment, training with validation-only selection, holdout evaluation, notebook and slide deck. `docs/METHODOLOGY.md` records the decisions this plan left open: the one-session execution delay, the drawdown-deepening penalty, weight drift and the actual splits. With Bloomberg history from 1989 the first online label is 2002-07-01, so the train split starts there. Results are produced locally from a chosen seed and are not committed. Granularity and PPO (items 4 and 5) are not built.
 
 ## Verdict
 
