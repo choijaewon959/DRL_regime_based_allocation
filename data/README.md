@@ -1,5 +1,11 @@
 ﻿# Bloomberg research data
 
+Copy `.env.template` to `.env` in the project root. With the default
+`USE_BBG=false`, data preparation reads the saved parquet offline. To refresh
+from a logged-in Terminal, set `USE_BBG=true` in the copy. Run the preparation
+command through `uv run --env-file .env` to load the file. An existing shell
+setting takes precedence.
+
 Each parquet contains one domestic equity index and its local three-month government yield, aligned to that equity market's trading sessions. The December 2, 2026 snapshot contains the following inputs.
 
 | File | Equity level (PX_LAST) | Bill series and yield field | Usable dates | Sessions |
