@@ -5,8 +5,21 @@ import pandas as pd
 import pytest
 from gymnasium.utils.env_checker import check_env
 
-from src.backtest import backtest, buy_and_hold, compute_metrics, fractional_rule, jm_binary
-from src.env import AllocationEnv, MdpConfig, FeatureScaler, StateSet, market_path, rollout
+from src.backtest import (
+    backtest,
+    buy_and_hold,
+    compute_metrics,
+    fractional_rule,
+    jm_binary,
+)
+from src.env import (
+    AllocationEnv,
+    FeatureScaler,
+    MdpConfig,
+    StateSet,
+    market_path,
+    rollout,
+)
 from src.market_frame import TRAIN, Split, decision_dates, signals_at_decision
 from src.regimes import Regime
 

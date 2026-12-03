@@ -5,8 +5,13 @@ import pytest
 
 from src.market_frame import VALIDATION
 from src.train import run_dir, run_experiment, select_kappa
-
-from tests.synthetic_runs import SEED, long_daily, long_frame, tiny_config, train_one_seed
+from tests.synthetic_runs import (
+    SEED,
+    long_daily,
+    long_frame,
+    tiny_config,
+    train_one_seed,
+)
 
 
 @pytest.fixture(scope="module")

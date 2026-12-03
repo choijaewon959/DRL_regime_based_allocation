@@ -111,8 +111,6 @@ class AllocationEnv(gym.Env):
     is truncated after `episode_length` sessions (training).
     """
 
-    metadata: dict[str, Any] = {"render_modes": []}
-
     def __init__(self, path: MarketPath, mdp: MdpConfig, episode_length: int | None = None) -> None:
         if episode_length is not None and not 0 < episode_length <= len(path):
             raise ValueError(f"episode_length must be in 1..{len(path)}")
@@ -173,7 +171,7 @@ class AllocationEnv(gym.Env):
 class Policy(Protocol):
     """Anything with Stable-Baselines3's `predict` signature."""
 
-    def predict(self, observation: np.ndarray, deterministic: bool = ...) -> tuple[Any, Any]: ...
+    def predict(self, observation: np.ndarray, *, deterministic: bool = ...) -> tuple[Any, Any]: ...
 
 
 def rollout(policy: Policy, path: MarketPath, mdp: MdpConfig) -> pd.Series:

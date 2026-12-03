@@ -8,12 +8,25 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluate import BASELINES, EVALUATION_DIR, EvaluationError, evaluate, evaluate_baselines, load_selection, save
+from src.evaluate import (
+    BASELINES,
+    EVALUATION_DIR,
+    EvaluationError,
+    evaluate,
+    evaluate_baselines,
+    load_selection,
+    save,
+)
 from src.market_frame import TRAIN, VALIDATION, decision_dates
 from src.report import Results, read_extra_metrics, render
 from src.train import SUMMARY_FILE, run_dir
-
-from tests.synthetic_runs import SEED, long_daily, long_frame, tiny_config, train_one_seed
+from tests.synthetic_runs import (
+    SEED,
+    long_daily,
+    long_frame,
+    tiny_config,
+    train_one_seed,
+)
 
 STRATEGIES = 4  # three baselines and the agent
 SPLIT_COUNT = 3

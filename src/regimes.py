@@ -13,9 +13,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 
+import pandas as pd
 from jumpmodels.jump import JumpModel
 from jumpmodels.preprocess import DataClipperStd, StandardScalerPD
-import pandas as pd
 
 JUMP_PENALTY = 50.0  # the plan's fixed lambda; no penalty cross-validation
 WINDOW_SESSIONS = 3000  # about 12 years of sessions per fit
@@ -80,6 +80,9 @@ def online_regimes(
         scaled_block = scaler.transform(clipper.transform(block))
         model = JumpModel(n_components=len(Regime), jump_penalty=schedule.jump_penalty, random_state=MODEL_SEED)
         model.fit(scaled_window, ret_ser=excess.iloc[start - schedule.window : start], sort_by="cumret")
-        labels = model.predict_online(pd.concat([scaled_window, scaled_block])).iloc[len(window) :]
+        online = model.predict_online(pd.concat([scaled_window, scaled_block]))
+        labels = pd.Series(online, index=window.index.append(block.index)).iloc[len(window) :]
         blocks.append(pd.DataFrame({"regime": labels.astype(int), "fit_date": features.index[start]}))
+    if not blocks:
+        raise ValueError(f"No eligible regime refit after the {schedule.window}-session warm-up.")
     return pd.concat(blocks)

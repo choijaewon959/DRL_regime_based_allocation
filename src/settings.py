@@ -8,9 +8,9 @@ RESULTS_DIR Experiment outputs (default results/).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-import os
 from pathlib import Path
 
 from src.market_data import DEFAULT_DATA_DIR, PROJECT_ROOT

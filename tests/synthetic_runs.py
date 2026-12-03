@@ -1,15 +1,19 @@
 """Tiny seeded training runs on synthetic data that spans the train, validation and test splits."""
 
-from dataclasses import replace
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
 
 from src.market_frame import build_market_frame
 from src.regimes import RegimeSchedule
-from src.train import SELECTION_FILE, ExperimentConfig, reward_experiments, run_experiment
-
+from src.train import (
+    SELECTION_FILE,
+    ExperimentConfig,
+    reward_experiments,
+    run_experiment,
+)
 from tests.conftest import synthetic_daily
 
 SCHEDULE = RegimeSchedule(window=400)  # half-yearly refits on a short window keep the fixture fast

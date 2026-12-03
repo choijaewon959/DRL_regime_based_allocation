@@ -13,22 +13,42 @@ to `results/evaluation/` and are rewritten identically on every rerun.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from stable_baselines3 import DQN
 
-from src.backtest import backtest, buy_and_hold, compute_metrics, fractional_rule, jm_binary
+from src.backtest import (
+    backtest,
+    buy_and_hold,
+    compute_metrics,
+    fractional_rule,
+    jm_binary,
+)
 from src.env import FeatureScaler, MarketPath, market_path, rollout
 from src.market_data import load_daily
-from src.market_frame import SPLITS, TRAIN, VALIDATION, build_market_frame, decision_dates, signals_at_decision
+from src.market_frame import (
+    SPLITS,
+    TRAIN,
+    VALIDATION,
+    build_market_frame,
+    decision_dates,
+    signals_at_decision,
+)
 from src.settings import Settings
-from src.train import MODEL_FILE, SELECTION_FILE, SUMMARY_FILE, experiment_table, run_dir, single_thread_worker
+from src.train import (
+    MODEL_FILE,
+    SELECTION_FILE,
+    SUMMARY_FILE,
+    experiment_table,
+    run_dir,
+    single_thread_worker,
+)
 
 logger = logging.getLogger(__name__)
 

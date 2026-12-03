@@ -14,25 +14,33 @@ rerun after an interruption trains only what is missing.
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import hashlib
 import json
 import logging
 import multiprocessing
 import os
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import torch
 from stable_baselines3 import DQN
 from stable_baselines3.common.callbacks import BaseCallback
-import torch
 
 from src.backtest import backtest, compute_metrics
-from src.env import AllocationEnv, MarketPath, MdpConfig, StateSet, FeatureScaler, market_path, rollout
+from src.env import (
+    AllocationEnv,
+    FeatureScaler,
+    MarketPath,
+    MdpConfig,
+    StateSet,
+    market_path,
+    rollout,
+)
 from src.market_data import load_daily
 from src.market_frame import TRAIN, VALIDATION, Split, build_market_frame
 from src.settings import Settings
@@ -151,7 +159,7 @@ def run_experiment(
         raise ValueError("Training and evaluation intervals must be positive.")
     frame = frame.loc[: validation.end]
     identity = {
-        "frame_sha256": hashlib.sha256(pd.util.hash_pandas_object(frame, index=True).values.tobytes()).hexdigest(),
+        "frame_sha256": hashlib.sha256(pd.util.hash_pandas_object(frame, index=True).values.tobytes()).hexdigest(),  # ty: ignore[not-callable]
         "training_dates": [train.start.isoformat(), train.end.isoformat()],
         "validation_dates": [validation.start.isoformat(), validation.end.isoformat()],
         "network": list(NET_ARCH),
@@ -259,7 +267,7 @@ def main() -> int:
         "seeds": list(seeds),
         "total_steps": args.steps,
         "validation_sharpe_median": median_validation_sharpe(stage1 + stage2),
-        "frozen_at_utc": datetime.now(timezone.utc).isoformat(),
+        "frozen_at_utc": datetime.now(UTC).isoformat(),
     }
     path = settings.results_dir / SELECTION_FILE
     path.write_text(json.dumps(selection, indent=2) + "\n", encoding="utf-8")

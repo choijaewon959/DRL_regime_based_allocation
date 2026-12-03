@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 from datetime import date, timedelta
 
+import pandas as pd
+
 from src.market_data import load_daily
 from src.settings import Settings
 
@@ -38,7 +40,7 @@ def main() -> int:
     source = "Bloomberg pull" if settings.use_bbg else "saved parquet (offline)"
     print(
         f"{source}: {len(daily):,} sessions, "
-        f"{daily.index.min().date()} to {daily.index.max().date()}\n"
+        f"{pd.DatetimeIndex(daily.index)[0].date()} to {pd.DatetimeIndex(daily.index)[-1].date()}\n"
         f"Parquet: {settings.parquet_path.resolve()}"
     )
     return 0

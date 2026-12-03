@@ -14,9 +14,9 @@ asks Bloomberg for raw values so nothing is adjusted twice.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
-from importlib.metadata import version
 import json
+from datetime import UTC, date, datetime
+from importlib.metadata import version
 from pathlib import Path
 
 import pandas as pd
@@ -24,9 +24,11 @@ import pandas as pd
 from src.market_data import (
     BILL_YIELD_TICKER,
     TOTAL_RETURN_TICKER,
-    load_daily as load_daily,
     metadata_path,
     prepare_daily_data,
+)
+from src.market_data import (
+    load_daily as load_daily,  # noqa: PLC0414 - retain the original public import path
 )
 
 FIELD = "PX_LAST"
@@ -72,7 +74,9 @@ def collect_bloomberg(path: Path, start: date, end: date) -> Path:
         start_date=start.isoformat(),
         end_date=end.isoformat(),
         backend="pandas",
-        **BBG_RAW,
+        CshAdjNormal=BBG_RAW["CshAdjNormal"],
+        CshAdjAbnormal=BBG_RAW["CshAdjAbnormal"],
+        CapChg=BBG_RAW["CapChg"],
     )
     daily = build_daily(long)
 
@@ -85,10 +89,10 @@ def collect_bloomberg(path: Path, start: date, end: date) -> Path:
         "adjustment": "raw: " + ", ".join(f"{key}={value}" for key, value in BBG_RAW.items()),
         "requested_start": start.isoformat(),
         "requested_end": end.isoformat(),
-        "first_date": daily.index.min().date().isoformat(),
-        "last_date": daily.index.max().date().isoformat(),
+        "first_date": pd.DatetimeIndex(daily.index)[0].date().isoformat(),
+        "last_date": pd.DatetimeIndex(daily.index)[-1].date().isoformat(),
         "rows": len(daily),
-        "collected_at_utc": datetime.now(timezone.utc).isoformat(),
+        "collected_at_utc": datetime.now(UTC).isoformat(),
         "versions": {name: version(name) for name in ("pandas", "xbbg", "blpapi")},
         "cash_return_formula": "previous equity-session yield / (100 * 252)",
     }

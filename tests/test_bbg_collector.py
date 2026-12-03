@@ -1,9 +1,9 @@
 """Bloomberg reshaping, the raw-adjustment request and the USE_BBG switch, without a Terminal."""
 
-from datetime import date
 import json
 import sys
 import types
+from datetime import date
 
 import pandas as pd
 import pytest

@@ -8,12 +8,12 @@ rule aqua and buy-and-hold grey, in every chart. Bear regimes are a light grey b
 
 from __future__ import annotations
 
-from matplotlib.colors import LinearSegmentedColormap
-from matplotlib.figure import Figure
-from matplotlib.ticker import PercentFormatter
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
+from matplotlib.ticker import PercentFormatter
 
 from src.backtest import COST_PER_TURNOVER
 from src.features import DD_LOG, FEATURE_COLUMNS, SORTINO_HALFLIVES
@@ -205,10 +205,10 @@ def policy_heatmap(paths: pd.DataFrame, frame: pd.DataFrame, split: str, experim
         grid = subset.pivot_table(index="sortino_bin", columns="dd_bin", values="weight", aggfunc="mean")
         grid = grid.reindex(index=range(HEATMAP_BINS), columns=range(HEATMAP_BINS))
         image = ax.imshow(grid, origin="lower", cmap=WEIGHT_CMAP, vmin=0, vmax=1, aspect="auto")
-        for (row, column), value in np.ndenumerate(grid.to_numpy()):
+        for (row, column), value in np.ndenumerate(grid.to_numpy(dtype=np.float64)):
             if np.isfinite(value):
                 ax.text(column, row, f"{value:.2f}", ha="center", va="center", fontsize=8,
-                        color="#ffffff" if value > 0.55 else INK)
+                        color="#ffffff" if float(value) > 0.55 else INK)
         ax.set_title(f"{regime.name.capitalize()} regime ({len(subset):,} decisions)", loc="left")
         ax.set_xlabel("Downside deviation quintile (low to high)")
         ax.grid(False)
@@ -220,7 +220,7 @@ def policy_heatmap(paths: pd.DataFrame, frame: pd.DataFrame, split: str, experim
 def action_histogram(paths: pd.DataFrame, frame: pd.DataFrame, split: str, experiment: str) -> Figure:
     """Share of decisions at each weight level, by regime."""
     data = decision_signals(paths, frame, split, experiment)
-    shares = data.groupby("regime")["weight"].value_counts(normalize=True).unstack(fill_value=0.0)
+    shares = pd.crosstab(data["regime"], data["weight"], normalize="index")
     levels = sorted(shares.columns)
     fig, ax = plt.subplots(figsize=(7, 3.4))
     width = 0.38

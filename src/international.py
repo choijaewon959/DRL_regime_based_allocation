@@ -42,6 +42,7 @@ import multiprocessing
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -87,8 +88,8 @@ FOREIGN_MARKETS = (Market.DE, Market.JP)
 # Foreign labels start in 2015, so the U.S. train end (2014) would leave nothing to
 # train on. Train runs to the end of 2016 and validation keeps two years, so the test
 # span starts on the U.S. date in every market.
-FOREIGN_TRAIN = Split("train", pd.Timestamp("2000-01-01"), pd.Timestamp("2016-12-31"))
-FOREIGN_VALIDATION = Split("validation", pd.Timestamp("2017-01-01"), pd.Timestamp("2018-12-31"))
+FOREIGN_TRAIN = Split("train", datetime(2000, 1, 1), datetime(2016, 12, 31))
+FOREIGN_VALIDATION = Split("validation", datetime(2017, 1, 1), datetime(2018, 12, 31))
 FOREIGN_SPLITS = (FOREIGN_TRAIN, FOREIGN_VALIDATION, TEST)
 FIGURE_DPI = 150
 DEFAULT_WORKERS = min(4, os.cpu_count() or 1)  # the src.train default: one CPU core per training

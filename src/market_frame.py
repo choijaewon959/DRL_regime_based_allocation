@@ -7,6 +7,7 @@ and what a decision at close t may know (signals computed at close t - delay).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 import pandas as pd
 
@@ -25,19 +26,22 @@ class Split:
     """A chronological span of realization dates, both ends inclusive."""
 
     name: str
-    start: pd.Timestamp
-    end: pd.Timestamp
+    start: datetime
+    end: datetime
 
 
 # The plan's splits for Bloomberg history from 1989. Train starts at the first
 # online regime label (2002-07-01 with this data), not at the nominal 2000.
-TRAIN = Split("train", pd.Timestamp("2000-01-01"), pd.Timestamp("2014-12-31"))
-VALIDATION = Split("validation", pd.Timestamp("2015-01-01"), pd.Timestamp("2018-12-31"))
-TEST = Split("test", pd.Timestamp("2019-01-01"), pd.Timestamp("2099-12-31"))
+TRAIN = Split("train", datetime(2000, 1, 1), datetime(2014, 12, 31))
+VALIDATION = Split("validation", datetime(2015, 1, 1), datetime(2018, 12, 31))
+TEST = Split("test", datetime(2019, 1, 1), datetime(2099, 12, 31))
 SPLITS = (TRAIN, VALIDATION, TEST)
 
 
-def build_market_frame(daily: pd.DataFrame, schedule: RegimeSchedule = RegimeSchedule()) -> pd.DataFrame:
+DEFAULT_SCHEDULE = RegimeSchedule()
+
+
+def build_market_frame(daily: pd.DataFrame, schedule: RegimeSchedule = DEFAULT_SCHEDULE) -> pd.DataFrame:
     """Join returns, features and online regimes from the first labelled session on."""
     features = compute_features(daily["excess_return"])
     regimes = online_regimes(features, daily["excess_return"], schedule)
