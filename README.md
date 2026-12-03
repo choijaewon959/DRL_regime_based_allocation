@@ -45,6 +45,8 @@ The table uses paths relative to a study directory, such as `results/seeds-0/`. 
 
 ## Project documents
 
+For the separate monthly-λ walk-forward analysis, run `uv run --env-file .env python -m src.us_history`, then execute `notebooks/regime_allocation.ipynb`. It joins local WRDS returns through 1989 with Bloomberg SPXT returns from 1990, uses 1970 onward for initial training and 1982–1989 validation, and evaluates 1990–2023. The notebook also compares fixed-λ online regime switches over 1982–2023 with the paper’s Table 3. Outputs are in `results/spxt_walk_forward/`. [Sources and splice details](data/README.md#monthly-λ-walk-forward-notebook)
+
 - [Experiment protocol](docs/METHODOLOGY.md) covers signal timing, the three markets' train/validation/test periods, baselines and selection rules. The reported experiment uses a fixed DQN holdout starting in 2019.
 - [MDP and DQN](docs/MDP.md) derives turnover, portfolio returns, reward and the Bellman target, including a worked trade.
 - [Bloomberg data dictionary](data/README.md) records the dividend- and split-adjusted inputs, source fields, dates and parquet schema.
