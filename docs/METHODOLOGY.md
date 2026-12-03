@@ -1,80 +1,49 @@
-# Methodology
+# Three-market experiment protocol
 
-This document records every modelling and timing decision of the U.S. study, with the module that implements it and the test that guards it. Germany and Japan reuse these modules with their own splits, documented in `docs/international.md`.
+The experiment asks whether a DQN can size equity exposure more effectively than a binary regime rule or a simple fractional rule after costs. Each country contributes a separate portfolio in its domestic equity index and cash. The U.S. validation period determines the reward design. German and Japanese agents learn their own policies under that design.
 
-## Data
+## Signals and execution
 
-The research input is the S&P 500 total-return index (`SPXT Index`, `PX_LAST`) and the 3-month Treasury bill yield (`USGG3M Index`, `PX_LAST`), saved once from Bloomberg to `data/bloomberg/spxt_index_daily.parquet` with a metadata sidecar. Provenance and coverage are in `data/README.md`.
+Each market uses a gross total-return index and a local three-month government yield. The inputs, adjustment conventions, cash accrual and missing-yield treatment are documented with the data. [Bloomberg data dictionary](../data/README.md)
 
-SPXT reinvests each constituent's dividends on the ex-date. Constituent corporate actions do not move the level: a split changes shares and price together, and other actions go through the index divisor (S&P DJI, *S&P U.S. Indices Methodology* and *Index Mathematics Methodology*). The level is therefore the adjusted price. The Bloomberg request asks for raw values (`CshAdjNormal`, `CshAdjAbnormal` and `CapChg` all false), so the level is not adjusted a second time. `src.market_data.load_daily` refuses a file whose sidecar names any other series, so price-only `SPX Index` cannot stand in. Test: `tests/test_market_data.py`.
+From daily excess returns, compute the logarithm of exponentially weighted downside deviation with a 10-session half-life and exponentially weighted Sortino ratios with 20- and 60-session half-lives. Downside deviation includes each positive return as a zero contribution to squared downside. Discard the first 120 sessions.
 
-Returns are indexed by the date they are realized. The cash return on date t is the bill yield known at the previous session divided by 100 × 252. The excess return is the index return minus the cash return (`src.market_data.prepare_daily_data`).
+On the first trading session on or after January 1 and July 1, fit the official two-state jump model on the preceding 3,000 feature rows. Estimate clipping bounds (three standard deviations) and the feature standardization on that window. The state with higher cumulative training return receives the bull label. Between refits, infer the current state online. The paper reselected its jump penalty monthly on eight years of past validation returns. This project fixes the jump penalty at 50 across all three markets. [Original study, penalty selection](https://arxiv.org/html/2402.05272#S3.SS4.SSS3) · [Signal implementation](../src/regimes.py) · [Causality tests](../tests/test_features_regimes.py)
 
-## Regime signal
+A signal observed at Monday's close can first be traded at Tuesday's close and first earn Wednesday's close-to-close return, assuming three consecutive trading days. The DQN sees the same delayed market information as the rules, together with its current drifted holdings and drawdown. Each evaluation split starts in cash and pays for its first equity purchase. [Accounting equations and example](MDP.md#one-transition-from-observation-to-reward) · [Environment and backtest checks](../tests/test_backtest_env.py)
 
-Three features from daily excess returns (`src.features`), each using returns up to and including t only:
+## Chronological splits
 
-- the log of the exponentially weighted downside deviation, with a 10-session half-life;
-- the Sortino ratio, meaning the EWM mean over the EWM downside deviation, with 20- and 60-session half-lives.
+Split membership follows the date a return is realized. The holdout starts after U.S. model selection ends in December 2018. All countries share the same test calendar period and follow their own trading calendars. The table gives coverage for the committed snapshots.
 
-The first 120 sessions (two half-lives of the slowest average) are dropped.
+| Market | First online regime | DQN training | Checkpoint validation | Held-out returns |
+| --- | --- | --- | --- | --- |
+| S&P 500 | Jul 2002 | Jul 2002–Dec 2014 | Jan 2015–Dec 2018 | Jan 2019–Dec 2, 2026 |
+| DAX | Jul 2015 | Jul 2015–Dec 2016 | Jan 2017–Dec 2018 | Jan 2019–Dec 2, 2026 |
+| Nikkei 225 | Jan 2015 | Jan 2015–Dec 2016 | Jan 2017–Dec 2018 | Jan 2019–Dec 2, 2026 |
 
-Online regimes come from the official `jumpmodels` package (`src.regimes`). The model has two states and jump penalty λ = 50, which is fixed and not cross-validated. It is refit at the first session on or after 1 January and 1 July, on the 3,000 feature rows before that date. Clipping at 3 standard deviations and standardization are fit on the same window. Labels for the following half-year come from `predict_online` run over the window and those sessions, so each label uses only rows up to its own date. The package orders states by cumulative return in the window, so state 0 is always the bull state. Tests in `tests/test_features_regimes.py` rewrite every return after a cut date and check that no earlier feature or label moves. They also check the half-life convention and the bull/bear identification.
+The shorter foreign histories leave 382 German and 487 Japanese training decisions, compared with 3,147 in the United States. Germany and Japan therefore use a later training cutoff and two years of validation. Their 252-session training episodes overlap heavily. A longer U.S. experiment could refit agents at successive historical cutoffs and join their subsequent test periods. The implemented experiment keeps each selected DQN frozen throughout the holdout while the jump model continues its scheduled refits. [U.S. splits and signal timing](../src/market_frame.py) · [International splits and coverage](../src/international.py)
 
-## Timing and splits
+## Strategies and selection
 
-`src.market_frame` fixes two rules shared by every strategy:
+| Strategy | Target equity exposure |
+| --- | --- |
+| Buy-and-hold | Invest fully in the equity index at entry. |
+| Binary jump-model rule | Hold 100% equity on a bull label and cash on a bear label. |
+| Fractional rule | Average the last ten bull indicators and round to the nearest 25% exposure. Hold cash until ten labels are available. |
+| DQN | Take the highest-valued action on the same five-level grid. The full state includes market features, regime, drifted equity weight and drawdown. |
 
-- **Execution delay of one session.** A signal computed from data up to close t is traded at close t + 1. The jump-model rules and the agent's market observations use the same lag. The agent's own weight and drawdown are current.
-- **Chronological splits by realization date.** The train split runs from the first online label to 2014-12-31, validation from 2015 to 2018, and test from 2019-01-01 to the last saved session. The first label falls after 3,000 usable feature rows, so the train split starts in mid-2002 rather than the plan's nominal 2000.
+All four use the same cash return, drift and 10 basis point one-way cost per unit of turnover. The DQN reward includes net excess return and a penalty for deepening drawdown. The training coefficient κ controls that penalty. The jump penalty λ controls how readily the estimated market regime changes. [MDP, reward and DQN update](MDP.md)
 
-## Accounting
+1. **U.S. reward selection.** Train full-state DQNs at κ = 0, 1 and 3 for each requested seed. Score greedy policies every 10,000 steps and retain the checkpoint with the highest validation Sharpe for each run. Select κ by median validation Sharpe across seeds, taking the smaller κ on a tie.
+2. **U.S. state ablations.** At the selected κ, train three additional policies using features alone, the label alone, and features plus the label. Compare these with the full state to measure the contribution of market signals and portfolio information. Freeze the design and checkpoint choices before holdout evaluation.
+3. **Germany and Japan.** Transfer the U.S. full-state design, selected κ, network, action grid, cost, training budget and checkpoint rule. Fit the jump model, DQN feature scaler and agent separately on each market's history. Each seed's foreign validation score selects its local checkpoint.
+4. **Evaluation.** Replay the selected checkpoints and verify that their validation Sharpe matches the score recorded during training. Score the three rules and each greedy policy on the same sessions within a market. The standard U.S. study has six training runs per seed, with one additional run per seed in each foreign market. [Training tests](../tests/test_train.py) · [Evaluation tests](../tests/test_evaluate.py) · [International tests](../tests/test_international.py)
 
-`src.backtest` uses one convention for every strategy and for the environment.
+## Reading the results
 
-- `weight[t]` is the index weight chosen at close t and held over (t, t+1]. The rest earns the bill rate.
-- The weight drifts with relative returns between trades. Turnover is the absolute gap between the target and the drifted weight, as a fraction of portfolio value.
-- The cost is 10 bp per unit of turnover, paid at close t. The net return is gross − cost × turnover × (1 + gross). With zero turnover, net return equals the gross return on the existing holdings. A portfolio starting and ending entirely in cash earns the bill return exactly.
-- Every backtest starts in cash, so entering the market counts as a trade.
-- Sharpe is the annualized mean over the standard deviation of net excess returns. A path with no excess-return variation, such as all cash, has a Sharpe of 0. Turnover is reported as one-way turnover per year.
+Report cumulative and annualized net return, annualized volatility, net excess Sharpe, maximum drawdown, annual one-way turnover and mean equity exposure. Sharpe uses the sample standard deviation of daily net excess returns and a 252-session year. A constant excess-return path receives Sharpe zero by convention. Drawdown is the positive peak-to-trough loss. A turnover of 1.0 means trades totaling one portfolio value per year. [Metric definitions](../src/backtest.py)
 
-Tests in `tests/test_backtest_env.py` work drift, turnover and costs out by hand, check that zero exposure earns exactly the bill rate, and check the one-session delay of both rules.
+Compare a DQN with the binary and fractional rules to assess learned sizing, and with buy-and-hold to assess the entire timing strategy. Read drawdown alongside exposure and turnover. Holding less equity can reduce losses while giving up gains. The flat trading cost omits market impact and variation in spreads. Local bill yields can be negative, and cash accrual uses a trading-session approximation.
 
-## Baselines
-
-- **Buy and hold.** 100% in the index on every session.
-- **JM 0/1.** The paper's rule: 100% in the index after a bull label and 0% after a bear label.
-- **Fractional rule.** The trailing 10-session mean of the bull indicator, snapped to the 25% grid. It shows whether the agent learns more than smoothing. It holds cash until ten labels exist, which affects only the first nine train sessions.
-
-## The MDP
-
-`src.env.AllocationEnv`:
-
-- **State.** The three features, standardized with means and standard deviations from training decision dates only, plus the regime label. The full state adds the drifted index weight and the episode drawdown.
-- **Action.** An index weight in {0, 25, 50, 75, 100}%.
-- **Reward.** In percent per session: 100 × (net return − bill return − κ × max(drawdown after − drawdown before, 0)). The penalty charges each loss by how much it deepens the drawdown, at the moment it happens. A penalty on the drawdown *level* would also charge every session of a recovery, which the agent cannot avoid.
-- **Episodes.** 252 sessions from a uniformly random start in the train split, truncated rather than terminated. Evaluation walks a whole split from cash.
-
-Tests check that the Gymnasium checker passes for every state set. Driving the environment with "always 100%" and with "follow the label" reproduces the buy-and-hold and JM 0/1 backtests to 1e-12, through separate date-alignment code. A worked example shows that the drawdown penalty skips recoveries.
-
-## Training and selection
-
-`src.train` uses Stable-Baselines3 DQN with an MLP of [64, 64], learning rate 1e-4, a 50,000-transition buffer, γ = 0.99 and 200,000 steps. Everything else is the library default. Training runs on the CPU with one torch thread per process and a fixed seed per run.
-
-- **Checkpoints.** Every 10,000 steps the greedy policy is scored on the train and validation splits, and the best validation Sharpe checkpoint is kept. Sharpe does not depend on κ, so runs with different penalties compare on one scale.
-- **Stage 1.** The full-state agent at κ ∈ {0, 1, 3}. Validation picks the κ with the best median Sharpe across seeds, and the smaller κ on a tie.
-- **Stage 2.** The state ablations (features only, label only, features and label) at that κ. The full state comes from stage 1.
-- **Isolation.** U.S. training cuts the data at the validation end before computing features and regimes. The selected design is recorded in the study directory's `selection.json`, for example `results/seeds-0/selection.json`.
-
-Training tests check that the same seed reproduces a run exactly and that rewriting returns after validation leaves training unchanged. They also check the κ rule against mean-based and best-seed alternatives. Separate evaluation tests verify the replay of the selected checkpoints. [Training tests](../tests/test_train.py) · [Evaluation tests](../tests/test_evaluate.py)
-
-## Evaluation and reporting
-
-`src.evaluate` requires the frozen selection and trains or selects nothing. It replays each run's checkpoint over all splits and runs the baselines through the same accounting. It stops if a replayed validation Sharpe differs from the value recorded during training. The slide generator reads the frozen evaluation. The final notebook also runs the pipeline and inspects a trained action-value vector. The deck reports the agent as the seed median with the [min, max] range, and its comparison sentences say whether all, none or some seeds beat each baseline.
-
-## Limitations
-
-- There is one market path per country and relatively few regime shifts. The seed range measures optimization noise, not market uncertainty, and a formal inference procedure would need to account for serial dependence and shared market exposures.
-- Validation covers 2015 to 2018. Its worst sell-off, in late 2018, is much shallower than 2008 or 2020, so the checkpoint and κ choices rest on a narrow sample of stress.
-- Costs are a flat 10 bp with no market impact or borrowing, and weights are long-only on a five-level grid.
-- The cash leg uses a 252-session approximation with no weekend accrual.
+For multiple seeds, the tables report the median and range separately for each metric. The median Sharpe and median drawdown can come from different policies. Seed dispersion measures optimization variability on one market history. Estimating uncertainty about the performance difference would also require accounting for serial dependence and common shocks across markets. [Reproduction commands and output locations](../README.md)

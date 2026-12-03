@@ -14,7 +14,7 @@ uv run --env-file .env python -m src.run_project --seeds 0 --workers 2
 
 The command trains and evaluates all three markets and writes a self-contained presentation to `results/seeds-0/report/presentation.html`. Use the arrow keys to present. Set `--seeds 0 1 2 3 4` for the five-seed study. Each seed set gets its own output folder. Matching completed training runs can be reused. The included seed is an example chosen in advance.
 
-**Data mode.** Leave `USE_BBG=false` in `.env` to run offline from the three committed parquet snapshots. Set it to `true` to refresh them on a Windows machine with a logged-in Bloomberg Terminal. Training and evaluation always read parquet. The snapshots include dividend reinvestment and constituent split adjustments. Germany uses the quoted mid yield on its three-month bill. [Tickers, fields and coverage](data/README.md)
+**Data mode.** Leave `USE_BBG=false` in `.env` to use the committed parquet snapshots offline. Set it to `true` to refresh them on a Windows machine with a logged-in Bloomberg Terminal. The research stages read parquet in either mode. [Tickers, fields and coverage](data/README.md)
 
 To prepare or check data on its own, use `uv run --env-file .env python -m src.international_data`. Append `--markets us` for just the S&P 500. This command replaces the former U.S.-only `src.prepare_data` and `src.bbg_collector` workflow.
 
@@ -31,4 +31,21 @@ uv run --env-file .env jupyter nbconvert --to notebook --execute notebooks/02_re
 uv run pytest -q
 ```
 
-Model checkpoints, performance tables, generated figures, executed notebooks and rendered slides belong under `results/`, which Git ignores. Read the [MDP and DQN derivation](docs/MDP.md) for the state, reward, Bellman target and worked accounting example. The [methodology](docs/METHODOLOGY.md) and [international study notes](docs/international.md) document split boundaries, selection rules and interpretation.
+## Find a result
+
+The table uses paths relative to a study directory, such as `results/seeds-0/`. Git ignores generated results. To keep a study with changed inputs alongside an earlier run, pass a fresh directory to `--results-root`.
+
+| Path in the study | Contents |
+| --- | --- |
+| `selection.json` and `runs/` | Frozen U.S. design, per-seed checkpoints and training curves |
+| `evaluation/` | U.S. metrics, daily portfolio paths and evaluation figures' source data |
+| `international/summary.md` | Held-out results for all three markets |
+| `international/de/` and `international/jp/` | Local split coverage, runs, metrics, daily paths, equity curves and allocations |
+| `report/presentation.html` | Self-contained ten-minute deck with embedded charts |
+
+## Project documents
+
+- [Experiment protocol](docs/METHODOLOGY.md) covers signal timing, the three markets' train/validation/test periods, baselines and selection rules. The reported experiment uses a fixed DQN holdout starting in 2019.
+- [MDP and DQN](docs/MDP.md) derives turnover, portfolio returns, reward and the Bellman target, including a worked trade.
+- [Bloomberg data dictionary](data/README.md) records the dividend- and split-adjusted inputs, source fields, dates and parquet schema.
+- [Project plan](docs/PLAN.md) gives the research objective, experiment sequence and presentation outline.

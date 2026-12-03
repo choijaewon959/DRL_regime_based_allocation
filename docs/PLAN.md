@@ -21,4 +21,4 @@ The five-day design uses one environment, five discrete actions and a single tun
 
 Spend the first minute introducing the paper and the fractional smoothing benchmark. Spend three minutes on decision timing, portfolio state, reward shaping and the DQN update. Use four minutes for the validation protocol, learning curves and U.S. ablations. Use the last two minutes for cross-market evidence, its limitations, and one potential improvement justified by the results.
 
-The baseline and reward/state ablations are the empirical core. Alternative action grids, PPO, distributional learning, continuous exposure and joint international portfolios remain possible extensions. [Formal model](MDP.md) · [Empirical conventions](METHODOLOGY.md) · [Market-specific dates](international.md)
+The baseline comparisons and reward/state ablations are the empirical core. A possible follow-up is a longer U.S. walk-forward study that refits agents at successive historical cutoffs. The current study evaluates frozen DQNs over one holdout. [Formal model](MDP.md) · [Three-market experiment protocol and dates](METHODOLOGY.md#chronological-splits)

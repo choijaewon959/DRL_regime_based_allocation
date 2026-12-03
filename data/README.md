@@ -1,12 +1,8 @@
 ﻿# Bloomberg research data
 
-Copy `.env.template` to `.env` in the project root. With the default
-`USE_BBG=false`, data preparation reads the saved parquet offline. To refresh
-from a logged-in Terminal, set `USE_BBG=true` in the copy. Run the preparation
-command through `uv run --env-file .env` to load the file. An existing shell
-setting takes precedence.
+The preparation command reads the committed snapshots offline by default. With `USE_BBG=true` it requests raw Bloomberg levels, validates the returns and writes each parquet with its adjacent provenance file. The same market registry specifies the expected index, bill and yield field during a refresh and an offline check. An existing shell setting takes precedence over the value in `.env`. [Setup and data commands](../README.md#reproduce-the-project)
 
-Each parquet contains one domestic equity index and its local three-month government yield, aligned to that equity market's trading sessions. The December 2, 2026 snapshot contains the following inputs.
+Each parquet contains one domestic equity index and its local three-month government yield, aligned to that equity market's trading sessions. For an alternate storage location, set `BBG_PARQUET` to the U.S. `*_daily.parquet` path. The German and Japanese files use the names below in that same directory. The December 2, 2026 snapshot contains the following inputs.
 
 | File | Equity level (PX_LAST) | Bill series and yield field | Usable dates | Sessions |
 | --- | --- | --- | --- | ---: |
@@ -27,6 +23,6 @@ Each index provider incorporates reinvested dividends and handles constituent sp
 | `cash_return` | Lagged annual percentage yield divided by 25,200 |
 | `excess_return` | Equity return less cash return |
 
-Rows are dated by realization. A weight chosen after observing session t earns the return on session t+1 under the project's close-to-close convention. Cash uses a 252-session accrual approximation and can earn a negative return. Each experiment uses its own market calendar. The original paper uses Global Financial Data bill yields and begins in 1970. These Bloomberg snapshots have different coverage. [Shu, Yu and Mulvey, section 2](https://arxiv.org/html/2402.05272#S2)
+Rows are dated by realization. The weight held at close t earns the return realized on session t+1. The market signal used for that trade comes from t−1. Cash uses a 252-session accrual approximation and can earn a negative return. Each experiment uses its domestic trading calendar. All three pulls requested history from 1970. The table reports actual paired index and bill coverage. The original paper used Global Financial Data bill yields. [Signal and execution timing](../docs/METHODOLOGY.md#signals-and-execution) · [Shu, Yu and Mulvey, section 2](https://arxiv.org/html/2402.05272#S2)
 
 The three Bloomberg snapshots and their provenance are included in the repository for offline research. Bloomberg data are licensed.

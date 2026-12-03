@@ -4,7 +4,14 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 .cache/
-data/bloomberg/
+# Track the three study inputs and their provenance. Ignore other Terminal extracts.
+/data/bloomberg/*
+!/data/bloomberg/spxt_index_daily.parquet
+!/data/bloomberg/spxt_index_metadata.json
+!/data/bloomberg/dax_index_daily.parquet
+!/data/bloomberg/dax_index_metadata.json
+!/data/bloomberg/nkytr_index_daily.parquet
+!/data/bloomberg/nkytr_index_metadata.json
 /results/
 /.pytest_cache/
 /pytest-cache-files-*/

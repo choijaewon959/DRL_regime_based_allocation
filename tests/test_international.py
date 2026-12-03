@@ -234,11 +234,8 @@ SAVED = DEFAULT_DATA_DIR / "bloomberg"
 
 @pytest.mark.parametrize("market", list(Market))
 def test_saved_snapshots_match_the_registry(market):
-    # The committed snapshots (licensed, local to this repository) must pass the guarded
-    # reader, and for the U.S. it must agree exactly with the U.S. pipeline's loader.
+    # A clean checkout must contain each approved input and its matching sidecar.
     source = MARKETS[market]
-    if not source.parquet_path(SAVED).exists():
-        pytest.skip(f"{source.parquet_path(SAVED).name} not present")
     daily = load_market(source, SAVED)
     if market is Market.US:
         pd.testing.assert_frame_equal(daily, load_daily(source.parquet_path(SAVED)))

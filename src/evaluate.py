@@ -1,14 +1,14 @@
-"""Holdout evaluation of the frozen experiment selection, the only step that reads the test split.
+"""Evaluate the frozen U.S. experiment selection on the chronological splits.
 
     uv run python -m src.evaluate
 
-`src.train` must have written `results/selection.json`. This step trains nothing
+`src.train` must have written `selection.json` in the current study directory. This step trains nothing
 and selects nothing: it loads each run's best validation checkpoint, replays the
 greedy policy over the train, validation and test splits, and runs the three
 baselines through the same accounting. Before anything is written it checks that
 the replayed validation Sharpe of every run equals the value training recorded,
 so a changed dataset or nondeterministic replay cannot pass silently. Outputs go
-to `results/evaluation/` and are rewritten identically on every rerun.
+to the study directory's `evaluation/` and are rewritten identically on every rerun.
 """
 
 from __future__ import annotations

@@ -52,7 +52,7 @@ COLUMN_TITLES = {
     "average_weight": "Avg weight",
 }
 EXTRA_COLUMNS = frozenset({"market", "strategy", "split", "sharpe", "max_drawdown", "annual_turnover"})
-EXTRA_STRATEGY_NAMES = {"fractional": "fractional_rule"}  # src.international's name for the same rule
+EXTRA_STRATEGY_NAMES = {"fractional": "fractional_rule"}  # Also accept earlier local reports that used the shorter strategy name.
 COST_TEXT = f"{plots.COST_TEXT} per unit of turnover"
 
 
