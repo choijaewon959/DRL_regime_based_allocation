@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -12,9 +13,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
 TRADING_DAYS = 252  # sessions per year, the project's annualization and cash convention
 
-# SPXT is S&P DJI's total-return S&P 500. SPX (price only) drops dividends, roughly
-# 2% a year, so it must never stand in for SPXT.
+# SPX's PX_LAST drops dividends. Its gross-dividend field supplies earlier history.
 TOTAL_RETURN_TICKER = "SPXT Index"
+US_HISTORY_TICKER = "SPX Index"
+US_HISTORY_FIELD = "TOT_RETURN_INDEX_GROSS_DVDS"
+SPXT_FIRST_CLOSE = date(1989, 9, 11)
 BILL_YIELD_TICKER = "USGG3M Index"
 # 3-month bill yields in these markets have stayed far inside this since 1970. A bill
 # price (near 100) saved under a yield field fails it.
@@ -124,13 +127,25 @@ def load_daily(
             "with USE_BBG=true on a Terminal machine."
         )
     metadata = json.loads(sidecar.read_text(encoding="utf-8"))
-    named = (metadata.get("ticker"), metadata.get("yield_ticker"), metadata.get("yield_field", PRICE_FIELD))
-    expected = (index_ticker, yield_ticker, yield_field)
+    equity = metadata.get("ticker")
+    field = metadata.get("field", PRICE_FIELD)
+    historic_only = index_ticker == TOTAL_RETURN_TICKER and equity == US_HISTORY_TICKER
+    expected_equity = (US_HISTORY_TICKER, US_HISTORY_FIELD) if historic_only else (index_ticker, PRICE_FIELD)
+    named = (equity, field, metadata.get("yield_ticker"), metadata.get("yield_field", PRICE_FIELD))
+    expected = (*expected_equity, yield_ticker, yield_field)
     if named != expected:
         raise DatasetError(f"{sidecar.name} names {named}; expected {expected}.")
 
     daily = pd.read_parquet(path)
     validate_daily(daily, path.name)
+    if index_ticker == TOTAL_RETURN_TICKER and (daily.index[0].date() < SPXT_FIRST_CLOSE or historic_only):
+        historical = metadata.get("historical_equity_source") or {}
+        if (historical.get("ticker"), historical.get("field")) != (US_HISTORY_TICKER, US_HISTORY_FIELD):
+            raise DatasetError(f"{sidecar.name} must identify the historical gross-dividend field.")
+        if historic_only != (daily.index[-1].date() < SPXT_FIRST_CLOSE):
+            raise DatasetError(f"{sidecar.name} names the wrong equity source for the final close.")
+        if not historic_only and historical.get("anchor_date") != SPXT_FIRST_CLOSE.isoformat():
+            raise DatasetError(f"{sidecar.name} must identify the SPXT splice date.")
     fields = ("rows", "first_date", "last_date")
     if require_coverage or any(field in metadata for field in fields):
         recorded = tuple(metadata.get(field) for field in fields)

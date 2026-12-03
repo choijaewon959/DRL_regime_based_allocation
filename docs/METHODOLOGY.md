@@ -18,11 +18,11 @@ Split membership follows the date a return is realized. The holdout starts after
 
 | Market | First online regime | DQN training | Checkpoint validation | Held-out returns |
 | --- | --- | --- | --- | --- |
-| S&P 500 | Jul 2002 | Jul 2002–Dec 2014 | Jan 2015–Dec 2018 | Jan 2019–Dec 2, 2026 |
+| S&P 500 | Jul 1982 | Jan 2000–Dec 2014 | Jan 2015–Dec 2018 | Jan 2019–Dec 2, 2026 |
 | DAX | Jul 2015 | Jul 2015–Dec 2016 | Jan 2017–Dec 2018 | Jan 2019–Dec 2, 2026 |
 | Nikkei 225 | Jan 2015 | Jan 2015–Dec 2016 | Jan 2017–Dec 2018 | Jan 2019–Dec 2, 2026 |
 
-The shorter foreign histories leave 382 German and 487 Japanese training decisions, compared with 3,147 in the United States. Germany and Japan therefore use a later training cutoff and two years of validation. Their 252-session training episodes overlap heavily. A longer U.S. experiment could refit agents at successive historical cutoffs and join their subsequent test periods. The implemented experiment keeps each selected DQN frozen throughout the holdout while the jump model continues its scheduled refits. [U.S. splits and signal timing](../src/market_frame.py) · [International splits and coverage](../src/international.py)
+The shorter foreign histories leave 382 German and 487 Japanese training decisions, compared with 3,773 in the United States. Germany and Japan therefore use a later training cutoff and two years of validation. Their 252-session training episodes overlap heavily. A longer U.S. experiment could refit agents at successive historical cutoffs and join their subsequent test periods. The implemented experiment keeps each selected DQN frozen throughout the holdout while the jump model continues its scheduled refits. [U.S. splits and signal timing](../src/market_frame.py) · [International splits and coverage](../src/international.py)
 
 ## Strategies and selection
 

@@ -30,8 +30,7 @@ class Split:
     end: datetime
 
 
-# The plan's splits for Bloomberg history from 1989. Train starts at the first
-# online regime label (2002-07-01 with this data), not at the nominal 2000.
+# Earlier U.S. history supplies the rolling regime window before training begins.
 TRAIN = Split("train", datetime(2000, 1, 1), datetime(2014, 12, 31))
 VALIDATION = Split("validation", datetime(2015, 1, 1), datetime(2018, 12, 31))
 TEST = Split("test", datetime(2019, 1, 1), datetime(2099, 12, 31))
