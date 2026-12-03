@@ -1,4 +1,4 @@
-﻿# Bloomberg research data
+# Bloomberg research data
 
 The preparation command reads the committed snapshots offline by default. With `USE_BBG=true` it requests raw Bloomberg levels, validates the returns and writes each parquet with its adjacent provenance file. The same market registry specifies the expected index, bill and yield field during a refresh and an offline check. An existing shell setting takes precedence over the value in `.env`. [Setup and data commands](../README.md#reproduce-the-project)
 
@@ -31,12 +31,10 @@ The three Bloomberg snapshots and their provenance are included in the repositor
 
 ## Monthly-λ walk-forward notebook
 
-`notebooks/regime_allocation.ipynb` uses `src.us_history.prepare_us_history` to join WRDS/CRSP decimal `DlyTotRet` for 1970–1989 with saved Bloomberg SPXT `asset_return` from January 1990. The splice uses returns directly, never a percentage change across unrelated price levels. The pre-1990 CRSP value-weighted S&P 500-universe index (`INDNO=1000500`) and post-1990 SPXT index are different proxies.
+`notebooks/regime_allocation.ipynb` reads only `bloomberg/spxt_index_daily.parquet` with `src.international_data.load_market`. Use its saved equity returns, Treasury yields and lagged-yield cash returns directly for 1970–2023. The historical Bloomberg SPX/SPXT construction is described above and recorded in the source metadata. The notebook reads this validated snapshot directly without a separate processed copy.
 
-The newer `wrds/spx_500_index.csv` contains only dates and IDs. Its rows match the return-bearing extract restored from commit `390b760` into `wrds/spx_500_returns.csv`; the date-only input is preserved. Its recovery provenance is recorded in `wrds/spx_500_returns_metadata.json`. WRDS extracts and the generated merged history stay local.
-
-`fred/dtb3.csv` and its original download sidecar restore the earlier public Treasury snapshot from that same commit. Use its discount-basis quote through 1989 and Bloomberg USGG3M quotes from 1990. Treasury income is the preceding merged equity session's yield divided by `100 * 252`; the first 1970 row uses an actual December 1969 quote, and the first 1990 cash return uses the last 1989 quote. There is no backfill or conversion from discount to investment yield. This is a yield-based return proxy.
-
-The prepared file is `processed/us_wrds_bloomberg_daily.parquet`, with source flags and SHA-256 provenance in its metadata sidecar. Initial model training begins in 1970; initial online validation is 1982–1989. Performance covers January 1990–December 2023, with genuine delayed JM signals from 1990 rather than a Treasury-only startup through 2009. Keep the requested unrooted features, no clipping, `jump_penalty=λ`, semiannual 3,000-session refits and separate monthly eight-year λ selection for delays 1, 5 and 10. Every delay has 408 monthly selections over the 34-year evaluation. The fixed-λ diagnostic compares online regime switches per year over 1982–2023 with Table 3 of the paper; it uses 42 calendar years, before delay and monthly λ selection.
+Initial model training begins in 1970; initial online validation is 1982–1989. Performance covers January 1990–December 2023. Use log excess returns, a square-root downside feature and square-root Sortino denominators, no clipping, `jump_penalty=λ`, semiannual 3,000-session refits and separate monthly eight-year λ selection for delays 1, 5 and 10. Every delay has 408 monthly selections over the 34-year evaluation.
 
 Metrics, daily backtests, audits, figures, the executed notebook and HTML report are saved under `results/spxt_walk_forward/`. The three-market DQN workflow remains separate.
+
+The model uses log returns for features and strategy log Sharpe after costs for monthly λ selection. Portfolio metrics use simple returns and include Treasury income.

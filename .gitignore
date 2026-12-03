@@ -13,8 +13,7 @@ __pycache__/
 !/data/bloomberg/nkytr_index_daily.parquet
 !/data/bloomberg/nkytr_index_metadata.json
 /results/
-# User-supplied licensed WRDS extracts and generated merged history stay local.
-/data/wrds/
+# Generated intermediate data stay local.
 /data/processed/
 /.pytest_cache/
 /pytest-cache-files-*/

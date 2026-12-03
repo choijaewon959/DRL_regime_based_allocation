@@ -1,4 +1,4 @@
-﻿# Learning fractional equity exposure with DQN
+# Learning fractional equity exposure with DQN
 
 Can a regime-aware agent improve on simple exposure smoothing after trading costs? This graduate deep reinforcement learning project compares DQN with buy-and-hold, binary jump-model switching and a five-level fractional rule. Each experiment holds one domestic equity index and local cash. U.S. validation selects the reward design. Germany and Japan test whether that design travels to other markets. [Shu, Yu and Mulvey (2024)](https://arxiv.org/html/2402.05272)
 
@@ -45,7 +45,7 @@ The table uses paths relative to a study directory, such as `results/seeds-0/`. 
 
 ## Project documents
 
-For the separate monthly-λ walk-forward analysis, run `uv run --env-file .env python -m src.us_history`, then execute `notebooks/regime_allocation.ipynb`. It joins local WRDS returns through 1989 with Bloomberg SPXT returns from 1990, uses 1970 onward for initial training and 1982–1989 validation, and evaluates 1990–2023. The notebook also compares fixed-λ online regime switches over 1982–2023 with the paper’s Table 3. Outputs are in `results/spxt_walk_forward/`. [Sources and splice details](data/README.md#monthly-λ-walk-forward-notebook)
+For the separate monthly-λ walk-forward analysis, execute `notebooks/regime_allocation.ipynb`. It uses log excess returns with square-root downside measures, reads only `data/bloomberg/spxt_index_daily.parquet`, uses 1970 onward for initial training and 1982–1989 validation, and evaluates 1990–2023. The notebook shows regimes, Treasury allocation and performance for 1-, 5- and 10-day trading delays, with λ selected separately for each delay. Outputs are in `results/spxt_walk_forward/`. [Data details](data/README.md#monthly-λ-walk-forward-notebook)
 
 - [Experiment protocol](docs/METHODOLOGY.md) covers signal timing, the three markets' train/validation/test periods, baselines and selection rules. The reported experiment uses a fixed DQN holdout starting in 2019.
 - [MDP and DQN](docs/MDP.md) derives turnover, portfolio returns, reward and the Bellman target, including a worked trade.
