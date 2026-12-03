@@ -1,52 +1,32 @@
-﻿# Fractional allocation with jump-model regimes
+﻿# Learning fractional equity exposure with DQN
 
-This project tests whether a DQN can improve on binary regime switching and simple exposure smoothing after turnover costs. It extends [Shu, Yu and Mulvey (2024)](https://arxiv.org/html/2402.05272) and runs separate local-currency experiments on the S&P 500, DAX and Nikkei 225. Each market has a Bloomberg total-return index and a domestic three-month bill yield.
+Can a regime-aware agent improve on simple exposure smoothing after trading costs? This graduate deep reinforcement learning project compares DQN with buy-and-hold, binary jump-model switching and a five-level fractional rule. Each experiment holds one domestic equity index and local cash. U.S. validation selects the reward design. Germany and Japan test whether that design travels to other markets. [Shu, Yu and Mulvey (2024)](https://arxiv.org/html/2402.05272)
 
-## Set up
+## Reproduce the project
 
-From the project root with Python 3.12 and uv installed, run in PowerShell:
+Install uv and use Python 3.12. From the project root in PowerShell:
 
 ```powershell
-uv sync --locked
+uv sync --locked --python 3.12
 Copy-Item .env.template .env
-uv run --env-file .env python -m src.international_data
-uv run pytest
+uv run --env-file .env python -m src.run_project --seeds 0 --workers 2
 ```
 
-`USE_BBG=false` reads the three committed parquet snapshots offline. To refresh the files on a Windows machine with a logged-in Bloomberg Terminal, set `USE_BBG=true` in `.env` and rerun data preparation. An environment variable set in the shell overrides the file. The snapshots end on December 2, 2026. The returns and cash accrual convention are specified in [the data dictionary](data/README.md). `RESULTS_DIR` (default `results/`) moves all outputs.
+The command trains and evaluates all three markets and writes a self-contained presentation to `results/seeds-0/report/presentation.html`. Use the arrow keys to present. Set `--seeds 0 1 2 3 4` for the five-seed study. Each seed set gets its own output folder. Matching completed training runs can be reused. The included seed is an example chosen in advance.
 
-## Experiment
+**Data mode.** Leave `USE_BBG=false` in `.env` to run offline from the three committed parquet snapshots. Set it to `true` to refresh them on a Windows machine with a logged-in Bloomberg Terminal. Training and evaluation always read parquet. The snapshots include dividend reinvestment and constituent split adjustments. Germany uses the quoted mid yield on its three-month bill. [Tickers, fields and coverage](data/README.md)
 
-The agent chooses equity exposure in increments of 25%. It earns the local bill return on cash and pays ten basis points per unit of one-way turnover. The benchmarks are buy-and-hold, the online jump model's binary rule, and a trailing average of its bull signals rounded to the same five exposures. Validation data determine the drawdown penalty and best checkpoint. The held-out comparison uses frozen choices. [The methodology](docs/METHODOLOGY.md) records every timing, accounting and modelling decision and the test that checks it.
-
-## Run the study
-
-Choose a seed. One command runs all three markets, evaluates them and builds the slides:
+**Notebook.** Open [the final notebook](notebooks/02_results.ipynb), choose the seeds in the first code cell, and run all cells. It runs the same pipeline, shows a trained network's five action values, reconstructs a trade, and connects the resulting allocations to the three-market comparison.
 
 ```powershell
-uv run --env-file .env python -m src.run_project --seeds 0
+uv run --env-file .env jupyter lab notebooks/02_results.ipynb
 ```
 
-It writes to `results/seeds-0/`, and the slides are `results/seeds-0/report/presentation.html`. Arrow keys move between slides. The same seed on the same data and package versions reproduces every number.
-
-The same study, stage by stage, into `results/`:
+The committed notebook has cleared outputs. To save a local executed copy:
 
 ```powershell
-uv run --env-file .env python -m src.train --seeds 0
-uv run --env-file .env python -m src.evaluate
-uv run --env-file .env python -m src.international --seeds 0
-uv run --env-file .env python -m src.report --extra-metrics results/international/de/metrics.csv results/international/jp/metrics.csv
-uv run --env-file .env jupyter nbconvert --to notebook --execute notebooks/02_results.ipynb --output-dir results/notebooks
+uv run --env-file .env jupyter nbconvert --to notebook --execute notebooks/02_results.ipynb --ExecutePreprocessor.timeout=-1 --output-dir results/notebooks
+uv run pytest -q
 ```
 
-1. `src.train` runs six U.S. trainings per seed. It trains three drawdown penalties, freezes the one with the best validation Sharpe in `results/selection.json`, then trains three state ablations at that penalty. Finished runs are kept, so an interrupted command resumes.
-2. `src.evaluate` reads the held-out test years for the first time. It trains and selects nothing, and it stops if a replayed agent disagrees with its training record.
-3. `src.international` reruns the frozen U.S. design on the DAX and Nikkei 225 with their own dates. See [the international notes](docs/international.md).
-4. `src.report` writes the 10-minute slide deck. Without `--extra-metrics` it shows the U.S. only.
-5. The notebook shows the U.S. tables and figures with more diagnostics. To run it on a `src.run_project` study, first set `$env:RESULTS_DIR = "results/seeds-0"`.
-
-Reporting reads saved outputs, so `src.report` and the notebook rerun without retraining. The research design repeats the study across seeds 0 through 4 to measure training variability: `uv run --env-file .env python -m src.run_project --seeds 0 1 2 3 4 --workers 6`. The U.S. part is 30 trainings, one CPU core each.
-
-## Outputs stay local
-
-Models, metrics, figures, executed notebooks and slides go to `results/`, which Git ignores. They come from licensed data and from the seeds you chose. The repository holds only code, tests, the cleared notebook and the slide generator.
+Model checkpoints, performance tables, generated figures, executed notebooks and rendered slides belong under `results/`, which Git ignores. Read the [MDP and DQN derivation](docs/MDP.md) for the state, reward, Bellman target and worked accounting example. The [methodology](docs/METHODOLOGY.md) and [international study notes](docs/international.md) document split boundaries, selection rules and interpretation.

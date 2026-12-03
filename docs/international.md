@@ -16,7 +16,7 @@ The German bill uses its mid yield because a bill's last price can be a price ra
 
 ## What is frozen and what is local
 
-The U.S. run (`src.train`) writes its choices to `results/selection.json`. The foreign markets reuse those choices unchanged.
+The U.S. run (`src.train`) writes its choices to `selection.json` in the study directory. The foreign agents reuse that design.
 
 - **Frozen from the United States.** State set, drawdown penalty kappa, network, DQN hyperparameters, training steps, episode length, action grid, trading cost, the validation-Sharpe checkpoint rule and the seeds.
 - **Fit locally in each market.** The three features, the online jump-model labels (own 3,000-session window, λ = 50), the feature scaler (own training span), returns and cash, and the agents themselves.
@@ -33,7 +33,7 @@ Bloomberg's daily history for both foreign series starts in 2002. The jump model
 | Validation | 2017-01-01 to 2018-12-31 | 2015-01-01 to 2018-12-31 |
 | Test | 2019-01-01 to the end of the data | Same dates |
 
-Every market is tested on the same held-out dates. The run writes each market's exact decision dates and counts to `coverage.csv`, and it stops if a training span cannot hold one 252-session episode.
+All three markets use the same held-out calendar period. Trading dates follow local exchange holidays. Each market's `coverage.csv` records its first and last decision dates and session counts. Training requires at least one 252-session episode.
 
 These splits carry three consequences that bear on any conclusion:
 
@@ -49,9 +49,10 @@ From the project root, after `uv sync --locked` and copying `.env.template` to `
 uv run --env-file .env python -m src.run_project --seeds 0
 ```
 
-It writes to `results/seeds-0/`. The same study stage by stage:
+It writes to `results/seeds-0/`. To run each stage separately using the default `results/` directory:
 
 ```powershell
+uv run --env-file .env python -m src.international_data
 uv run --env-file .env python -m src.train --seeds 0
 uv run --env-file .env python -m src.evaluate
 uv run --env-file .env python -m src.international --seeds 0

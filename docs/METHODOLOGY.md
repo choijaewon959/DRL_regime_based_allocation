@@ -34,7 +34,7 @@ Online regimes come from the official `jumpmodels` package (`src.regimes`). The 
 
 - `weight[t]` is the index weight chosen at close t and held over (t, t+1]. The rest earns the bill rate.
 - The weight drifts with relative returns between trades. Turnover is the absolute gap between the target and the drifted weight, as a fraction of portfolio value.
-- The cost is 10 bp per unit of turnover, paid at close t. The net return is gross − cost × turnover × (1 + gross), which is exactly the bill return when nothing trades.
+- The cost is 10 bp per unit of turnover, paid at close t. The net return is gross − cost × turnover × (1 + gross). With zero turnover, net return equals the gross return on the existing holdings. A portfolio starting and ending entirely in cash earns the bill return exactly.
 - Every backtest starts in cash, so entering the market counts as a trade.
 - Sharpe is the annualized mean over the standard deviation of net excess returns. A path with no excess-return variation, such as all cash, has a Sharpe of 0. Turnover is reported as one-way turnover per year.
 
@@ -64,17 +64,17 @@ Tests check that the Gymnasium checker passes for every state set. Driving the e
 - **Checkpoints.** Every 10,000 steps the greedy policy is scored on the train and validation splits, and the best validation Sharpe checkpoint is kept. Sharpe does not depend on κ, so runs with different penalties compare on one scale.
 - **Stage 1.** The full-state agent at κ ∈ {0, 1, 3}. Validation picks the κ with the best median Sharpe across seeds, and the smaller κ on a tie.
 - **Stage 2.** The state ablations (features only, label only, features and label) at that κ. The full state comes from stage 1.
-- **Isolation.** Each run cuts the data at the validation end before computing features and regimes. The choice is frozen in `results/selection.json`.
+- **Isolation.** U.S. training cuts the data at the validation end before computing features and regimes. The selected design is recorded in the study directory's `selection.json`, for example `results/seeds-0/selection.json`.
 
-Tests in `tests/test_train_evaluate.py` check that the same seed reproduces a run exactly and that rewriting every return after the validation end leaves training unchanged. They also check the κ rule against mean-based and best-seed alternatives.
+Training tests check that the same seed reproduces a run exactly and that rewriting returns after validation leaves training unchanged. They also check the κ rule against mean-based and best-seed alternatives. Separate evaluation tests verify the replay of the selected checkpoints. [Training tests](../tests/test_train.py) · [Evaluation tests](../tests/test_evaluate.py)
 
 ## Evaluation and reporting
 
-`src.evaluate` requires the frozen selection and trains or selects nothing. It replays each run's checkpoint over all splits and runs the baselines through the same accounting. It stops if a replayed validation Sharpe differs from the value recorded during training. `src.report` and `notebooks/02_results.ipynb` read only those outputs. The deck reports the agent as the seed median with the [min, max] range, and its comparison sentences say whether all, none or some seeds beat each baseline.
+`src.evaluate` requires the frozen selection and trains or selects nothing. It replays each run's checkpoint over all splits and runs the baselines through the same accounting. It stops if a replayed validation Sharpe differs from the value recorded during training. The slide generator reads the frozen evaluation. The final notebook also runs the pipeline and inspects a trained action-value vector. The deck reports the agent as the seed median with the [min, max] range, and its comparison sentences say whether all, none or some seeds beat each baseline.
 
 ## Limitations
 
-- There is one market path and a few dozen regime shifts. The seed range measures optimization noise, not market uncertainty, and one test path allows no significance test.
+- There is one market path per country and relatively few regime shifts. The seed range measures optimization noise, not market uncertainty, and a formal inference procedure would need to account for serial dependence and shared market exposures.
 - Validation covers 2015 to 2018. Its worst sell-off, in late 2018, is much shallower than 2008 or 2020, so the checkpoint and κ choices rest on a narrow sample of stress.
 - Costs are a flat 10 bp with no market impact or borrowing, and weights are long-only on a five-level grid.
 - The cash leg uses a 252-session approximation with no weekend accrual.

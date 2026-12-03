@@ -18,15 +18,15 @@ from __future__ import annotations
 
 import argparse
 import base64
-from dataclasses import dataclass
 import html
 import io
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.figure import Figure
 
 from src import plots
 from src.env import ACTION_LEVELS, REWARD_SCALE
@@ -115,7 +115,7 @@ def compare(agent: pd.Series, rule: float, higher_is_better: bool = True) -> str
         return "every seed beats it" if len(agent) > 1 else "the agent beats it"
     if not better.any():
         return "no seed beats it" if len(agent) > 1 else "the agent does not beat it"
-    return f"{int(better.sum())} of {len(agent)} seeds beat it, so the gap is within seed noise"
+    return f"{int(better.sum())} of {len(agent)} seeds beat it; the ordering varies with the training seed"
 
 
 def findings(results: Results, split: str = "test") -> list[str]:
@@ -201,8 +201,8 @@ def other_markets_slide(extra: pd.DataFrame | None, base: str) -> str:
     if extra is None or extra.empty:
         return bullet_list(
             [
-                "Germany (DAX) and Japan (Nikkei 225) rerun the frozen U.S. design on local "
-                "total-return indices and local 3-month bills.",
+                ("Germany (DAX) and Japan (Nikkei 225) rerun the frozen U.S. design on local "
+                "total-return indices and local 3-month bills."),
                 "No other markets were passed to this build. Run them, then rebuild with --extra-metrics.",
             ]
         )
@@ -224,8 +224,8 @@ def method_bullets() -> tuple[list[str], list[str]]:
     sortino = " and ".join(str(halflife) for halflife in SORTINO_HALFLIVES)
     signal = [
         f"Features: EWM downside deviation (log, {DD_HALFLIFE}-day half-life), Sortino ratios ({sortino}-day).",
-        f"Official jumpmodels package, lambda {JUMP_PENALTY:g}, refit every {months} months on "
-        f"{WINDOW_SESSIONS:,} sessions, online labels.",
+        (f"Official jumpmodels package, lambda {JUMP_PENALTY:g}, refit every {months} months on "
+        f"{WINDOW_SESSIONS:,} sessions, online labels."),
     ]
     levels = ", ".join(f"{level:.0%}" for level in ACTION_LEVELS)
     mdp = [
@@ -268,17 +268,24 @@ def slides(results: Results, figures: Path, extra: pd.DataFrame | None) -> list[
         ("Learning fractional allocations on jump-model regimes", "0.5", bullet_list([
             "Shu, Yu and Mulvey (2024) switch between an equity index and T-bills on a two-state jump model.",
             f"We replace the 0/1 switch with a DQN agent that picks one of {len(ACTION_LEVELS)} exposure levels.",
-            f"S&P 500 total return (SPXT) and 3-month bills from Bloomberg; {len(selection['seeds'])} training seed(s).",
+            f"The U.S. study selects the design. Germany and Japan test it with local equity and cash returns. Each market uses {len(selection['seeds'])} training seed(s).",
         ])),
         ("The paper's signal", "1",
          bullet_list([*signal, regime_facts(results.frame)]) + tag(plots.regime_overview(results.frame), "regime_overview")),
-        ("The allocation problem as an MDP", "1.5", bullet_list(mdp)),
+        ("The allocation problem as an MDP", "1", bullet_list(mdp)),
+        ("How DQN assigns a value to each exposure", "0.75",
+         '<p class="equation">Continuing transition: target = reward + γ × max<sub>a</sub> Q<sub>target</sub>(next state, a)</p>'
+         + bullet_list([
+             "Five outputs estimate discounted rewards for five target weights. Evaluation takes the largest output.",
+             "Epsilon-greedy exploration varies training trades. Replay minibatches reuse transitions, and a separate target network stabilizes the learning target.",
+             "The drawdown penalty changes the training reward. The equity curve always compounds the portfolio’s actual net returns.",
+         ])),
         ("Experimental design", "0.5", bullet_list([
             *split_dates(results),
             training_text(selection),
-            f"Every {EVAL_EVERY:,} steps the greedy policy is scored; each run keeps its best validation-Sharpe "
-            "checkpoint, and kappa is chosen on validation only.",
-            "The test split is read once, by src.evaluate, after every choice is frozen.",
+            (f"Every {EVAL_EVERY:,} steps the greedy policy is scored; each run keeps its best validation-Sharpe "
+            "checkpoint, and kappa is chosen on validation only."),
+            "Holdout comparisons begin after the penalty and checkpoints are frozen on validation data.",
         ])),
         ("Training diagnostics", "0.75", tag(plots.training_curves(results.curves, base), "training_curves")),
         ("Reward design: the drawdown penalty", "0.75",
@@ -289,15 +296,15 @@ def slides(results: Results, figures: Path, extra: pd.DataFrame | None) -> list[
         ("Test split: strategy comparison", "1.5",
          summary_table(results.metrics, "test", base).to_html(classes="metrics")
          + tag(plots.equity_curves(results.paths, "test", base), "equity_test")),
-        ("What the agent does", "1",
+        ("What the agent does", "0.75",
          tag(plots.allocation_paths(results.paths, results.frame, "test", base), "allocations_test") + crash),
         ("Policy by market state", "0.5",
          tag(plots.policy_heatmap(results.paths, results.frame, "test", base), "policy_heatmap")
          + tag(plots.action_histogram(results.paths, results.frame, "test", base), "action_histogram")),
         ("Other markets", "0.5", other_markets_slide(extra, base)),
         ("Findings and limits", "0.5", bullet_list(findings(results)) + bullet_list([
-            "One market path: the seed range measures training noise, not market uncertainty.",
-            "No significance test is possible on one test path; read gaps against the seed range.",
+            "Each country contributes one realized path. Variation across seeds measures training variability on that history.",
+            "The markets share global shocks. Quantifying uncertainty in their performance differences would require paired time-series inference.",
             f"Costs are a flat {COST_TEXT}; the cash leg is the lagged bill yield / (100 x {TRADING_DAYS}).",
         ])),
         ("Further work", "0.25", bullet_list([
@@ -309,20 +316,35 @@ def slides(results: Results, figures: Path, extra: pd.DataFrame | None) -> list[
 
 
 STYLE = """
-body { margin: 0; background: #f9f9f9; font-family: system-ui, "Segoe UI", sans-serif; color: #191919; }
-.slide { box-sizing: border-box; width: 1280px; min-height: 720px; margin: 24px auto; padding: 40px 56px;
-         background: #ffffff; border: 1px solid rgba(11,11,11,0.10); page-break-after: always; }
-h1 { font-size: 30px; margin: 0 0 18px; } .minutes { color: #666666; font-size: 14px; float: right; }
-li { font-size: 21px; margin: 6px 0; } p { font-size: 18px; color: #666666; }
-img { max-width: 100%; max-height: 520px; display: block; margin: 8px auto; }
-table { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; margin: 8px 0; }
-th, td { padding: 4px 10px; border-bottom: 1px solid #e7e7e7; text-align: right; }
-@media print { body { background: #ffffff; } .slide { margin: 0; border: none; } }
+* { box-sizing: border-box; }
+body { margin: 0; color: #172b3d; background: #e4e9e8; font-family: "Segoe UI", Arial, sans-serif; }
+.slide { position: relative; width: min(1280px, 100%); min-height: 720px; margin: 28px auto;
+         padding: 35px 48px 40px; background: #fff; border-top: 7px solid #126f72; break-after: page; }
+h1 { color: #14324b; font-size: clamp(26px, 3vw, 38px); line-height: 1.12; margin: 0 90px 22px 0; }
+.minutes { float: right; font-size: 14px; color: #48615f; font-variant-numeric: tabular-nums; }
+ul { max-width: 1080px; padding-left: 1.3em; }
+li { font-size: 22px; line-height: 1.4; margin: 9px 0; } p { font-size: 20px; line-height: 1.35; }
+.equation { border-left: 5px solid #137377; padding: 18px; background: #eaf4f1; font-size: 30px; }
+.slide:first-child { color: #ebf6f4; background: #15344b; display: flow-root; padding-top: 80px; }
+.slide:first-child h1 { font-size: clamp(38px, 5vw, 64px); color: #fff; max-width: 1000px; }
+.slide:first-child .minutes { color: #b7d1cd; }
+img { display: block; object-fit: contain; width: auto; max-width: 100%; max-height: 495px; margin: 12px auto; }
+.slide:has(img + img) img { display: inline-block; width: 49%; height: 390px; vertical-align: middle; }
+.slide:has(table) img { max-height: 330px; }
+.slide:has(ul) img { max-height: 385px; }
+table { border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; margin: 8px 0; }
+th, td { padding: 5px 8px; border-bottom: 1px solid #d9e3e1; text-align: right; }
+th { color: #174f57; } .slide table { max-width: 100%; }
+@media (max-width: 820px) { .slide { padding: 22px; min-height: 0; overflow-x: auto; } li { font-size: 18px; } }
+@page { size: 13.333in 7.5in; margin: 0; }
+@media print { body { background: #fff; } .slide { width: 13.333in; height: 7.5in; min-height: 0; margin: 0;
+             print-color-adjust: exact; -webkit-print-color-adjust: exact; } .slide:last-child { break-after: auto; } }
 """
 SCRIPT = """
 document.addEventListener('keydown', (event) => {
   const slides = [...document.querySelectorAll('.slide')];
-  const current = slides.findIndex((slide) => slide.getBoundingClientRect().top > -10);
+  const current = slides.reduce((closest, slide, i) =>
+    Math.abs(slide.getBoundingClientRect().top) < Math.abs(slides[closest].getBoundingClientRect().top) ? i : closest, 0);
   const step = {ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1}[event.key];
   if (step === undefined) return;
   event.preventDefault();
