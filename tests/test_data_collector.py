@@ -1,57 +1,62 @@
-"""Check return timing and missing-yield handling without network access."""
+"""Treasury-only downloads, byte-preserving storage and cache behavior."""
 
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-import pandas as pd
-
-from src.data_collector import collect_data, prepare_daily_data
+from src.data_collector import collect_treasury
 
 
-class DailyDataTests(unittest.TestCase):
-    def test_yields_are_lagged_and_forward_filled(self):
-        # Monday's unavailable yield must carry Friday's yield. Tuesday's
-        # higher yield cannot affect Tuesday's cash return.
-        dates = pd.to_datetime(["2024-01-05", "2024-01-08", "2024-01-09", "2024-01-10"])
-        prices = pd.DataFrame({"adjusted_close": [100, 102, 101, 103]}, index=dates)
-        yields = pd.Series([5.0, float("nan"), 6.0, 7.0], index=dates)
-        daily = prepare_daily_data(prices, yields)
-        self.assertEqual(list(daily["lagged_treasury_yield_pct"]), [5.0, 5.0, 6.0])
-        self.assertAlmostEqual(daily.iloc[0]["asset_return"], 0.02)
-        self.assertAlmostEqual(daily.iloc[0]["cash_return"], 5 / 25200)
-        self.assertAlmostEqual(daily.iloc[0]["excess_return"], 0.02 - 5 / 25200)
+RAW = b"observation_date,DTB3\n1969-12-31,7\n1970-01-01,.\n1970-01-02,8\n"
 
-    def test_missing_initial_yield_is_never_backfilled(self):
-        dates = pd.date_range("2024-01-08", periods=4, freq="B")
-        prices = pd.DataFrame({"adjusted_close": [100, 101, 102, 103]}, index=dates)
-        yields = pd.Series([5.0, 6.0], index=dates[2:])
-        daily = prepare_daily_data(prices, yields)
-        self.assertEqual(list(daily.index), [dates[3]])
-        self.assertAlmostEqual(daily.iloc[0]["cash_return"], 5 / 25200)
 
-    def test_fred_observation_on_equity_holiday_is_retained(self):
-        dates = pd.to_datetime(["2024-03-28", "2024-04-01", "2024-04-02"])
-        prices = pd.DataFrame({"adjusted_close": [100, 101, 102]}, index=dates)
-        yields = pd.Series(
-            [5.0, 5.5], index=pd.to_datetime(["2024-03-28", "2024-03-29"])
-        )
-        daily = prepare_daily_data(prices, yields)
-        self.assertEqual(list(daily["lagged_treasury_yield_pct"]), [5.0, 5.5])
+class TreasuryCollectorTests(unittest.TestCase):
+    def test_download_preserves_raw_bytes_and_records_provenance(self):
+        with TemporaryDirectory() as directory:
+            with patch("src.data_collector.urlopen", return_value=BytesIO(RAW)) as download:
+                path = collect_treasury("1969-12-31", "1970-01-03", directory)
+            self.assertEqual(path.read_bytes(), RAW)
+            self.assertEqual({p.name for p in Path(directory).iterdir()},
+                             {"dtb3.csv", "treasury_source.json"})
+            url = download.call_args.args[0]
+            self.assertIn("id=DTB3", url)
+            self.assertIn("coed=1970-01-02", url)
+            metadata = json.loads(Path(directory, "treasury_source.json").read_text())
+            self.assertEqual(metadata["sha256"], sha256(RAW).hexdigest())
+            self.assertEqual(metadata["quote_basis"], "discount basis")
 
-    def test_duplicate_dates_and_invalid_prices_are_rejected(self):
-        date = pd.Timestamp("2024-01-08")
-        yields = pd.Series([5.0], index=[date])
-        duplicate = pd.DataFrame({"adjusted_close": [100, 101]}, index=[date, date])
-        with self.assertRaises(ValueError):
-            prepare_daily_data(duplicate, yields)
-        for invalid_price in [0, -1, float("nan")]:
-            with self.subTest(price=invalid_price), self.assertRaises(ValueError):
-                prepare_daily_data(
-                    pd.DataFrame({"adjusted_close": [invalid_price]}, index=[date]), yields
-                )
+    def test_cache_covers_subsets_and_refresh_downloads(self):
+        with TemporaryDirectory() as directory:
+            with patch("src.data_collector.urlopen", side_effect=lambda *a, **k: BytesIO(RAW)) as download:
+                collect_treasury("1969-12-31", "1970-01-03", directory)
+                collect_treasury("1970-01-01", "1970-01-03", directory)
+                self.assertEqual(download.call_count, 1)
+                collect_treasury("1969-12-31", "1970-01-03", directory, refresh=True)
+                self.assertEqual(download.call_count, 2)
+                Path(directory, "dtb3.csv").write_bytes(b"corrupted")
+                collect_treasury("1969-12-31", "1970-01-03", directory)
+                self.assertEqual(download.call_count, 3)
+                collect_treasury("1969-12-30", "1970-01-03", directory)
+                self.assertEqual(download.call_count, 4)
 
-    def test_invalid_dates_are_rejected_before_downloading(self):
-        with self.assertRaises(ValueError):
-            collect_data(start="2024-02-01", end="2024-01-01")
+    def test_bad_dates_fail_before_download(self):
+        with patch("src.data_collector.urlopen") as download:
+            with self.assertRaises(ValueError):
+                collect_treasury("2024-02-01", "2024-01-01")
+            download.assert_not_called()
+
+    def test_invalid_quotes_fail_before_saving(self):
+        for data in [b"date,DTB3\n1970-01-02,8\n1970-01-02,9\n",
+                     b"date,DTB3\n1970-01-02,.\n", b"date,DTB3\n1970-01-02,inf\n"]:
+            with self.subTest(data=data), TemporaryDirectory() as directory:
+                with patch("src.data_collector.urlopen", return_value=BytesIO(data)):
+                    with self.assertRaises(ValueError):
+                        collect_treasury(raw_dir=directory)
+                self.assertEqual(list(Path(directory).iterdir()), [])
 
 
 if __name__ == "__main__":
