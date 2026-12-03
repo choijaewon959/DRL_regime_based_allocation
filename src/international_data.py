@@ -329,8 +329,7 @@ def main() -> int:
     parser.add_argument(
         "--end",
         type=date.fromisoformat,
-        default=date.today() - timedelta(days=1),
-        help="Inclusive YYYY-MM-DD (default: yesterday, the last completed session).",
+        help="Inclusive YYYY-MM-DD. Defaults to yesterday or the last already-saved session, whichever is later.",
     )
     parser.add_argument("--data-dir", type=Path, help="Default: the folder of BBG_PARQUET.")
     args = parser.parse_args()
@@ -342,7 +341,13 @@ def main() -> int:
         source = MARKETS[market]
         try:
             if settings.use_bbg:
-                refresh_market(source, folder, args.start, args.end)
+                end = args.end
+                if end is None:
+                    end = date.today() - timedelta(days=1)
+                    saved = source.parquet_path(folder)
+                    if saved.exists():
+                        end = max(end, pd.read_parquet(saved, columns=[]).index[-1].date())
+                refresh_market(source, folder, args.start, end)
             daily = load_market(source, folder)
         except (RefreshError, DatasetError) as exc:
             print(f"{source.name}: {exc}")
