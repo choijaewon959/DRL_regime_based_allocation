@@ -1,12 +1,16 @@
-"""Check the Bloomberg reshaping and parquet round trip without a Terminal."""
+"""Bloomberg reshaping, the raw-adjustment request and the USE_BBG switch, without a Terminal."""
 
-import tempfile
-import unittest
-from pathlib import Path
+from datetime import date
+import json
+import sys
+import types
 
 import pandas as pd
+import pytest
 
-from src.bbg_collector import build_daily, load_daily, series_from_long
+from src.bbg_collector import BBG_RAW, build_daily, collect_bloomberg, series_from_long
+from src.market_data import load_daily
+from src.settings import Settings, SettingsError
 
 
 def long_frame() -> pd.DataFrame:
@@ -22,29 +26,52 @@ def long_frame() -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["ticker", "date", "field", "value"])
 
 
-class BloombergReshapeTests(unittest.TestCase):
-    def test_returns_use_sorted_levels_and_the_previous_session_yield(self):
-        daily = build_daily(long_frame(), "SPXT Index", "USGG3M Index")
-        self.assertEqual(list(daily.index), list(pd.to_datetime(["2024-01-08", "2024-01-09"])))
-        self.assertAlmostEqual(daily.iloc[0]["asset_return"], 0.02)
-        self.assertAlmostEqual(daily.iloc[0]["cash_return"], 5 / 25200)
-        self.assertAlmostEqual(daily.iloc[1]["asset_return"], 101 / 102 - 1)
-        self.assertAlmostEqual(daily.iloc[1]["cash_return"], 6 / 25200)
-        self.assertAlmostEqual(
-            daily.iloc[1]["excess_return"], 101 / 102 - 1 - 6 / 25200
-        )
-
-    def test_missing_ticker_is_an_error(self):
-        with self.assertRaises(RuntimeError):
-            series_from_long(long_frame(), "DAX Index")
-
-    def test_parquet_round_trip_preserves_the_daily_frame(self):
-        daily = build_daily(long_frame(), "SPXT Index", "USGG3M Index")
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "spxt_index_daily.parquet"
-            daily.to_parquet(path)
-            pd.testing.assert_frame_equal(load_daily(path), daily)
+def test_returns_use_sorted_levels_and_the_previous_session_yield():
+    daily = build_daily(long_frame())
+    assert list(daily.index) == list(pd.to_datetime(["2024-01-08", "2024-01-09"]))
+    assert daily["asset_return"].tolist() == pytest.approx([0.02, 101 / 102 - 1])
+    assert daily["cash_return"].tolist() == pytest.approx([5 / 25200, 6 / 25200])
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_missing_ticker_is_an_error():
+    with pytest.raises(RuntimeError):
+        series_from_long(long_frame(), "DAX Index")
+
+
+def test_pull_requests_raw_spxt_and_saves_a_loadable_parquet(tmp_path, monkeypatch):
+    # Terminal defaults (DPDF) could adjust an already total-return level a second time.
+    calls = []
+
+    def fake_bdh(tickers, field, **kwargs):
+        calls.append((tickers, field, kwargs))
+        return long_frame()
+
+    fake_xbbg = types.ModuleType("xbbg")
+    fake_xbbg.blp = types.SimpleNamespace(bdh=fake_bdh)
+    monkeypatch.setitem(sys.modules, "xbbg", fake_xbbg)
+    monkeypatch.setattr("src.bbg_collector.version", lambda name: "test")
+
+    path = collect_bloomberg(tmp_path / "spxt_index_daily.parquet", date(2024, 1, 1), date(2024, 1, 9))
+
+    (tickers, _, kwargs), = calls
+    assert tickers == ["SPXT Index", "USGG3M Index"]
+    assert {key: kwargs[key] for key in BBG_RAW} == BBG_RAW
+    assert (kwargs["start_date"], kwargs["end_date"]) == ("2024-01-01", "2024-01-09")
+    assert len(load_daily(path)) == 2
+    metadata = json.loads((tmp_path / "spxt_index_metadata.json").read_text(encoding="utf-8"))
+    assert metadata["ticker"] == "SPXT Index"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, False), ("false", False), ("TRUE", True), ("1", True)],
+    ids=["unset", "false", "true-uppercase", "one"],
+)
+def test_use_bbg_defaults_to_offline(raw, expected):
+    env = {} if raw is None else {"USE_BBG": raw}
+    assert Settings.from_env(env).use_bbg is expected
+
+
+def test_use_bbg_typo_is_an_error_not_a_silent_choice():
+    with pytest.raises(SettingsError):
+        Settings.from_env({"USE_BBG": "ture"})

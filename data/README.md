@@ -29,4 +29,4 @@ Each index provider incorporates reinvested dividends and handles constituent sp
 
 Rows are dated by realization. A weight chosen after observing session t earns the return on session t+1 under the project's close-to-close convention. Cash uses a 252-session accrual approximation and can earn a negative return. Each experiment uses its own market calendar. The original paper uses Global Financial Data bill yields and begins in 1970. These Bloomberg snapshots have different coverage. [Shu, Yu and Mulvey, section 2](https://arxiv.org/html/2402.05272#S2)
 
-The snapshots and their provenance were committed locally at the project owner's request. Bloomberg data are licensed. The files under `raw/` and `processed/` belong to the legacy SPY collector. The Bloomberg research pipeline reads the three parquet files above.
+The three Bloomberg snapshots and their provenance are included in the repository for offline research. Bloomberg data are licensed.

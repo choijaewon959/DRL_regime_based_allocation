@@ -10,18 +10,20 @@ dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
-    "pandas-datareader>=0.11.1",
     "pyarrow>=26.0.1",
     "scikit-learn>=1.9.1",
     "stable-baselines3>=2.9.2",
     "xbbg>=1.8.1",
-    "yfinance>=1.8.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
 
 [tool.uv.sources]
 blpapi = { index = "bloomberg" }
