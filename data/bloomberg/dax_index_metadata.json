@@ -1,0 +1,19 @@
+{
+  "ticker": "DAX Index",
+  "yield_ticker": "GTDEM3M Govt",
+  "field": "PX_LAST",
+  "yield_field": "YLD_YTM_MID",
+  "currency": "EUR",
+  "first_date": "2002-11-19",
+  "last_date": "2026-12-02",
+  "rows": 6107,
+  "requested_start": "1970-01-01",
+  "requested_end": "2026-12-02",
+  "collected_at_utc": "2026-12-03T04:59:41.959534+00:00",
+  "versions": {
+    "pandas": "3.1.2",
+    "blpapi": "3.26.10.1",
+    "xbbg": "1.8.1"
+  },
+  "cash_return_formula": "previous equity-session yield / (100 * 252)"
+}

@@ -1,0 +1,19 @@
+{
+  "ticker": "NKYTR Index",
+  "yield_ticker": "GJGB3M Index",
+  "field": "PX_LAST",
+  "yield_field": "PX_LAST",
+  "currency": "JPY",
+  "first_date": "2002-01-07",
+  "last_date": "2026-12-02",
+  "rows": 6099,
+  "requested_start": "1970-01-01",
+  "requested_end": "2026-12-02",
+  "collected_at_utc": "2026-12-03T04:59:42.693368+00:00",
+  "versions": {
+    "pandas": "3.1.2",
+    "blpapi": "3.26.10.1",
+    "xbbg": "1.8.1"
+  },
+  "cash_return_formula": "previous equity-session yield / (100 * 252)"
+}
