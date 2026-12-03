@@ -2,16 +2,32 @@
   "ticker": "SPXT Index",
   "yield_ticker": "USGG3M Index",
   "field": "PX_LAST",
+  "yield_field": "PX_LAST",
+  "currency": "USD",
+  "adjustment": "raw: CshAdjNormal=False, CshAdjAbnormal=False, CapChg=False",
   "requested_start": "1970-01-01",
   "requested_end": "2026-12-02",
-  "first_date": "1989-09-12",
+  "first_date": "1970-01-02",
   "last_date": "2026-12-02",
-  "rows": 9379,
-  "collected_at_utc": "2026-12-03T04:51:59.497049+00:00",
+  "rows": 14353,
+  "collected_at_utc": "2026-12-03T17:22:03.197892+00:00",
   "versions": {
     "pandas": "3.1.2",
     "xbbg": "1.8.1",
     "blpapi": "3.26.10.1"
   },
-  "cash_return_formula": "previous equity-session yield / (100 * 252)"
+  "cash_return_formula": "previous equity-session yield / (100 * 252)",
+  "excluded_equity_closure": [
+    "2001-09-11",
+    "2001-09-14"
+  ],
+  "historical_equity_source": {
+    "ticker": "SPX Index",
+    "field": "TOT_RETURN_INDEX_GROSS_DVDS",
+    "first_source_close": "1969-12-18",
+    "last_source_close": "1989-09-11",
+    "anchor_date": "1989-09-11",
+    "level_multiplier": 0.4580565017745894
+  },
+  "source_request_start": "1969-12-18"
 }

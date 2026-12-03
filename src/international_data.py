@@ -34,7 +34,10 @@ from src.market_data import (
     DEFAULT_DATA_DIR,
     PARQUET_SUFFIX,
     PRICE_FIELD,
+    SPXT_FIRST_CLOSE,
     TOTAL_RETURN_TICKER,
+    US_HISTORY_FIELD,
+    US_HISTORY_TICKER,
     DatasetError,
     load_daily,
     metadata_path,
@@ -46,7 +49,7 @@ from src.settings import Settings
 # Total-return levels already incorporate dividends and splits. Disable Terminal adjustments.
 BBG_RAW = {"CshAdjNormal": False, "CshAdjAbnormal": False, "CapChg": False}
 BLOOMBERG_DIR = DEFAULT_DATA_DIR / "bloomberg"
-DEFAULT_START = date(1970, 1, 1)  # earlier than every series; Bloomberg returns what exists
+DEFAULT_START = date(1970, 1, 1)
 # The longest exchange closure in these markets is Japan's ten-day Golden Week of 2019.
 # A series whose last value is older than this is a dead feed, not a holiday.
 STALE_AFTER = timedelta(days=14)
@@ -246,6 +249,27 @@ def write_dataset(daily: pd.DataFrame, metadata: dict[str, object], path: Path) 
         staged_sidecar.unlink(missing_ok=True)
 
 
+def historical_us_levels(start: date, end: date, history: History) -> tuple[pd.Series, dict[str, object]]:
+    """Join Bloomberg's gross-dividend history to the first official SPXT close."""
+    anchor = pd.Timestamp(SPXT_FIRST_CLOSE)
+    gross = history(US_HISTORY_TICKER, US_HISTORY_FIELD, start, min(end, SPXT_FIRST_CLOSE))
+    if gross.empty or gross.index.has_duplicates or not gross.between(0, float("inf"), inclusive="neither").all():
+        raise RefreshError("Invalid historical S&P 500 gross total-return levels.")
+    provenance = {
+        "ticker": US_HISTORY_TICKER, "field": US_HISTORY_FIELD,
+        "first_source_close": gross.index[0].date().isoformat(),
+        "last_source_close": gross.index[-1].date().isoformat(),
+    }
+    if end < SPXT_FIRST_CLOSE:
+        return gross, provenance
+    official = history(TOTAL_RETURN_TICKER, PRICE_FIELD, SPXT_FIRST_CLOSE, end)
+    if official.empty or official.index[0] != anchor or gross.index[-1] != anchor:
+        raise RefreshError(f"Both U.S. total-return series need a close on {SPXT_FIRST_CLOSE} to join them.")
+    scale = float(official.iloc[0] / gross.iloc[-1])
+    levels = pd.concat([gross.iloc[:-1] * scale, official])
+    return levels, {**provenance, "anchor_date": SPXT_FIRST_CLOSE.isoformat(), "level_multiplier": scale}
+
+
 def refresh_market(
     source: MarketSource,
     folder: Path,
@@ -273,18 +297,38 @@ def refresh_market(
     """
     if start >= end:
         raise ValueError("Start must be earlier than the end date.")
-    levels = history(source.index_ticker, PRICE_FIELD, start, end)
-    yields = history(source.yield_ticker, source.yield_field, start, end)
+    pull_start = start
+    backfill = None
+    if source.index_ticker == TOTAL_RETURN_TICKER and start <= SPXT_FIRST_CLOSE:
+        # Take a preceding close and bill observation to retain the first requested return.
+        pull_start = start - timedelta(days=14)
+        levels, backfill = historical_us_levels(pull_start, end, history)
+    else:
+        levels = history(source.index_ticker, PRICE_FIELD, start, end)
+    if source.index_ticker == TOTAL_RETURN_TICKER:
+        # Bloomberg repeats the September 10 SPXT close while U.S. equities were shut.
+        levels = levels.drop(levels.loc["2001-09-11":"2001-09-14"].index)
+        if levels.empty:
+            raise RefreshError("No U.S. equity sessions in the requested history.")
+    yields = history(source.yield_ticker, source.yield_field, pull_start, end)
     check_fresh(source, levels, yields, end)
     try:
-        daily = prepare_daily_data(levels.to_frame("adjusted_close"), yields)
+        daily = prepare_daily_data(levels.to_frame("adjusted_close"), yields).loc[str(start):str(end)]
     except ValueError as exc:
         raise RefreshError(f"{source.name} pull is malformed: {exc}") from exc
     path = source.parquet_path(folder)
     validate_daily(daily, f"{source.name} pull")
     check_not_shrinking(path, daily)
     folder.mkdir(parents=True, exist_ok=True)
-    write_dataset(daily, dataset_metadata(source, daily, start, end), path)
+    metadata = dataset_metadata(source, daily, start, end)
+    if source.index_ticker == TOTAL_RETURN_TICKER and start <= date(2001, 9, 14) and end >= date(2001, 9, 11):
+        metadata["excluded_equity_closure"] = ["2001-09-11", "2001-09-14"]
+    if backfill is not None:
+        metadata["historical_equity_source"] = backfill
+        metadata["source_request_start"] = pull_start.isoformat()
+        if end < SPXT_FIRST_CLOSE:
+            metadata.update(ticker=US_HISTORY_TICKER, field=US_HISTORY_FIELD)
+    write_dataset(daily, metadata, path)
     return daily
 
 
@@ -318,8 +362,13 @@ def main() -> int:
             print(f"{source.name}: {exc}")
             return 1
         origin = "Bloomberg pull" if settings.use_bbg else "saved parquet"
+        equity = source.index_ticker
+        if equity == TOTAL_RETURN_TICKER and daily.index[0].date() < SPXT_FIRST_CLOSE:
+            equity = f"{US_HISTORY_TICKER} {US_HISTORY_FIELD}"
+            if daily.index[-1].date() >= SPXT_FIRST_CLOSE:
+                equity += f" then {TOTAL_RETURN_TICKER}"
         print(
-            f"{source.name} ({source.index_ticker}, {source.currency}; cash {source.yield_ticker} "
+            f"{source.name} ({equity}, {source.currency}; cash {source.yield_ticker} "
             f"{source.yield_field}) from {origin}: {len(daily):,} sessions, "
             f"{daily.index[0].date()} to {daily.index[-1].date()}"
         )

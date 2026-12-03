@@ -7,8 +7,8 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from src.international_data import RefreshError, bloomberg_history, main
-from src.market_data import load_daily
+from src.international_data import MARKETS, Market, RefreshError, bloomberg_history, main, refresh_market
+from src.market_data import SPXT_FIRST_CLOSE, TOTAL_RETURN_TICKER, US_HISTORY_FIELD, US_HISTORY_TICKER, load_daily
 from src.settings import Settings, SettingsError
 
 
@@ -59,6 +59,42 @@ def test_history_rejects_an_absent_ticker(monkeypatch):
     monkeypatch.setitem(sys.modules, "xbbg", sdk)
     with pytest.raises(RefreshError, match="no PX_LAST history"):
         bloomberg_history("DAX Index", "PX_LAST", date(2024, 1, 1), date(2024, 1, 9))
+
+
+@pytest.mark.parametrize("end", [date(1989, 9, 8), date(1989, 9, 12)], ids=["historical-only", "crosses-splice"])
+def test_us_history_preserves_first_and_splice_returns(tmp_path, end):
+    us = MARKETS[Market.US]
+    dates = pd.to_datetime(["1989-09-06", "1989-09-07", "1989-09-08", "1989-09-11", "1989-09-12"])
+    fields = {
+        (US_HISTORY_TICKER, US_HISTORY_FIELD): pd.Series([100, 101, 103, 104], index=dates[:4]),
+        (TOTAL_RETURN_TICKER, "PX_LAST"): pd.Series([52, 53], index=dates[3:]),
+        (us.yield_ticker, us.yield_field): pd.Series([4, 5, 6, 7, 8], index=dates),
+    }
+
+    def history(ticker, field, start, stop):
+        return fields[ticker, field].loc[str(start):str(stop)]
+
+    refresh_market(us, tmp_path, date(1989, 9, 7), end, history)
+    daily = load_daily(us.parquet_path(tmp_path))
+    expected = [101 / 100 - 1, 103 / 101 - 1, 104 / 103 - 1, 53 / 52 - 1]
+    requested = dates[(dates >= "1989-09-07") & (dates <= pd.Timestamp(end))]
+    assert daily.index.equals(requested)
+    assert daily.asset_return.tolist() == pytest.approx(expected[:len(requested)])
+    assert daily.cash_return.iloc[0] == pytest.approx(4 / 25200)
+    if end > SPXT_FIRST_CLOSE:
+        assert daily.adjusted_close.loc["1989-09-11"] == 52
+
+
+def test_us_cash_lag_skips_september_2001_closure(tmp_path):
+    us = MARKETS[Market.US]
+    dates = pd.bdate_range("2001-09-07", "2001-09-17")
+    levels = pd.Series([99, 100, 100, 100, 100, 100, 95], index=dates)
+    yields = pd.Series([3, 4, 3.9, 3.8, 3.7, 3.6, 3.5], index=dates)
+    daily = refresh_market(us, tmp_path, dates[0].date(), dates[-1].date(),
+                           lambda ticker, field, start, end: levels if ticker == us.index_ticker else yields)
+    assert daily.index.equals(dates[[1, -1]])
+    assert daily.asset_return.iloc[-1] == pytest.approx(-0.05)
+    assert daily.cash_return.iloc[-1] == pytest.approx(4 / 25200)
 
 
 @pytest.mark.parametrize(
