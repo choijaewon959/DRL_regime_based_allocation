@@ -81,7 +81,7 @@ def test_environment_matches_notebook_baselines(inputs, action):
     frame.loc[:, dqn.FEATURES] = StandardScaler().fit_transform(frame[dqn.FEATURES])
     schedule = pd.DataFrame({'first_return': [frame.index[0]], 'model_path': ['policy']})
     actual = dqn.replay_walk_forward(frame, schedule, 0.001, loader=lambda path: policy)
-    weights = pd.Series(dqn.ACTIONS[policy.action], index=frame.index)
+    weights = pd.Series(dqn.ACTION_LEVELS[dqn.Actions.WEIGHT][policy.action], index=frame.index)
     pd.testing.assert_frame_equal(actual, wf.backtest(frame, weights, 0.001))
     assert actual.cost.iloc[0] == 0
 
@@ -134,7 +134,7 @@ def test_full_period_refits_are_past_only_and_cache_ignores_future(inputs, tmp_p
         assert row.first_return == daily.index[position + 2]
     for bt in result['backtests'].values():
         pd.testing.assert_index_equal(bt.index, daily.loc['1990':].index)
-    assert result['backtests']['DQN'].weight.isin(dqn.ACTIONS).all()
+    assert result['backtests']['DQN'].weight.isin(dqn.ACTION_LEVELS[dqn.Actions.WEIGHT]).all()
     pd.testing.assert_frame_equal(fitted.signals, signals_before)
     pd.testing.assert_frame_equal(result['backtests']['JM 0/1'], fitted.backtests['JM 0/1'])
     first_summary = (tmp_path / 'models/1990-01-01/fit.json').read_text()
@@ -192,106 +192,60 @@ def test_date_precision_matches_original_jm_backtests(inputs, tmp_path):
     pd.testing.assert_frame_equal(result['backtests']['JM 0/1'], fitted.backtests['JM 0/1'])
 
 
-
-@pytest.fixture
-def transition_margins(inputs):
-    daily, fitted = inputs
-    dates = np.arange(len(daily))
-    return pd.DataFrame({penalty: np.sin(dates / 9) * (1 + penalty)
-                         for penalty in fitted.signals.columns}, index=daily.index)
-
-
-@pytest.mark.parametrize('action', range(5))
-def test_transition_stable_days_follow_jm_for_every_action(inputs, action):
-    from src.transition_dqn import TransitionEnv
-    daily, fitted = inputs
-    frame = dqn.aligned_inputs(daily, fitted).loc['1990'].iloc[:50].assign(uncertain=False)
-    env = TransitionEnv(frame)
-    env.reset()
-    actual = [env.step(action)[-1] for _ in frame.index]
-    expected = wf.backtest(frame, frame.bull)
-    np.testing.assert_array_equal([info['weight'] for info in actual], expected.weight)
-    np.testing.assert_allclose([info['net_return'] for info in actual], expected.net_return, atol=1e-14)
-
-
-def test_transition_eligible_days_match_daily_env_and_gym_contract(inputs):
-    from src.transition_dqn import TransitionEnv
-    daily, fitted = inputs
-    frame = dqn.aligned_inputs(daily, fitted).loc['1990'].iloc[:16].assign(uncertain=True)
-    env, original = TransitionEnv(frame), dqn.DqnAllocationEnv(frame)
-    assert env.observation_space.shape == (7,)
-    check_env(env, skip_render_check=True)
-    obs, _ = env.reset(seed=42)
-    other, _ = original.reset(seed=42)
-    np.testing.assert_array_equal(obs[:6], other)
-    assert obs[-1] == 1
-    for action in (4, 0, 2, 1, 3):
-        left, right = env.step(action), original.step(action)
-        np.testing.assert_array_equal(left[0][:6], right[0])
-        assert left[1:4] == right[1:4]
-        assert left[-1]['net_return'] == right[-1]['net_return']
-
-
-def test_transition_policy_only_called_inside_gate_and_handoff_costs_continuous(inputs):
-    from src.transition_dqn import replay_transition
+def test_training_reward_scales_cost_but_portfolio_pays_real_cost(inputs):
     daily, fitted = inputs
     frame = dqn.aligned_inputs(daily, fitted).loc['1990'].iloc[:10].copy()
-    frame['bull'] = 1.
-    frame['uncertain'] = [False, False, True, True, False, False, True, False, True, False]
-    frame['asset_return'], frame['cash_return'], frame['excess_return'] = -.1, 0., -.1
-    policy = ConstantPolicy(0)
-    schedule = pd.DataFrame({'first_return': [frame.index[2]], 'model_path': ['policy']})
-    result = replay_transition(frame, schedule, .001, loader=lambda path: policy)
-    expected_weights = (~frame.uncertain).astype(float)
-    expected_weights.iloc[:2] = 0.
-    pd.testing.assert_frame_equal(result, wf.backtest(frame, expected_weights))
-    assert len(policy.observations) == int(frame.uncertain.sum())
-    assert all(obs[-1] == 1 for obs in policy.observations)
-    assert result.cost.iloc[4] == .001
-    assert result.equity.iloc[4] < result.equity.iloc[3]
-    assert policy.observations[2][-3] == 1.
-    assert policy.observations[2][-2] == pytest.approx(-result.drawdown.iloc[5])
+    frame['asset_return'], frame['cash_return'] = 0.0, 0.0
+    env = dqn.DqnAllocationEnv(frame, StandardScaler().fit(frame[dqn.FEATURES]), cost_multiplier=5.0)
+    env.reset(seed=0)
+    env.step(4)
+    _, reward, _, _, info = env.step(0)
+    assert reward == pytest.approx(-100 * 5 * 0.001)
+    assert info['net_return'] == pytest.approx(-0.001) and info['cost'] == pytest.approx(0.001)
 
 
-def test_transition_cutoff_is_past_only_and_uses_same_delayed_lambda(inputs, transition_margins):
-    from src.transition_dqn import aligned_transition_inputs, gated_training_window
+def test_jm_adjustment_moves_from_jm_weight_and_holding_still_reproduces_jm(inputs):
     daily, fitted = inputs
-    config = dqn.DqnConfig()
-    frame = aligned_transition_inputs(daily, fitted, transition_margins)
-    date = fitted.refits.predict_start.iloc[0]
-    history, penalty, cutoff = gated_training_window(frame, fitted, date, config, .2)
-    expected = transition_margins[penalty].shift(2).loc[history.index]
-    np.testing.assert_array_equal(history.cost_margin, expected)
-    assert cutoff == pytest.approx(expected.abs().quantile(.2))
-    assert history.uncertain.equals(history.cost_margin.abs().le(cutoff).rename('uncertain'))
-    changed = transition_margins.copy()
-    changed.loc[date:] = 1e9
-    other, other_penalty, other_cutoff = gated_training_window(aligned_transition_inputs(daily, fitted, changed), fitted, date, config, .2)
-    pd.testing.assert_frame_equal(history, other)
-    assert cutoff == other_cutoff and penalty == other_penalty
+    frame = dqn.aligned_inputs(daily, fitted).loc['1990'].iloc[:60].copy()
+    frame.loc[:, dqn.FEATURES] = StandardScaler().fit_transform(frame[dqn.FEATURES])
+    assert set(frame.bull) == {0.0, 1.0}
+    env = dqn.DqnAllocationEnv(frame, actions=dqn.Actions.JM_ADJUSTMENT)
+    check_env(env, skip_render_check=True)
+    env.reset()
+    bull, bear = frame.bull.to_numpy().argmax(), frame.bull.to_numpy().argmin()
+    env.t = bull
+    assert [env.target(a) for a in range(5)] == [0.5, 0.75, 1.0, 1.0, 1.0]
+    env.t = bear
+    assert [env.target(a) for a in range(5)] == [0.0, 0.0, 0.0, 0.25, 0.5]
+    schedule = pd.DataFrame({'first_return': [frame.index[3]], 'model_path': ['policy']})
+    actual = dqn.replay_walk_forward(frame, schedule, 0.001, dqn.Actions.JM_ADJUSTMENT,
+                                     loader=lambda path: ConstantPolicy(2))
+    expected = frame.bull.where(frame.index >= frame.index[3], 0.0)
+    pd.testing.assert_frame_equal(actual, wf.backtest(frame, expected, 0.001))
 
 
-def test_transition_walk_forward_retrains_under_gate_preserves_daily_baselines(inputs, transition_margins, tmp_path, monkeypatch):
-    from src.transition_dqn import compare_transition_dqn
+def test_fit_passes_training_settings_to_dqn_and_environment(inputs, tmp_path, monkeypatch):
     daily, fitted = inputs
-    config = dqn.DqnConfig(total_steps=128, episode_sessions=32, lookback_years=3)
-    baseline = dqn.compare_dqn(daily, fitted, tmp_path / 'daily', config)
-    result = compare_transition_dqn(daily, fitted, baseline, transition_margins, tmp_path / 'transition', config)
-    assert len(result['refits']) == 4
-    assert result['settings']['state'][-1] == 'uncertain'
-    bt = result['backtests']['JM + transition DQN']
-    obs = result['observations']
-    stable = ~obs.uncertain & (obs.index >= result['refits'].first_return.iloc[0])
-    np.testing.assert_array_equal(bt.loc[stable, 'weight'], obs.loc[stable, 'bull'])
-    assert len(bt) == len(baseline['backtests']['DQN'])
-    pd.testing.assert_frame_equal(result['backtests']['DQN: daily allocation'], baseline['backtests']['DQN'])
-    pd.testing.assert_frame_equal(result['backtests']['JM 0/1'], fitted.backtests['JM 0/1'])
-    from stable_baselines3 import DQN
-    model = DQN.load(tmp_path / 'transition/models/1990-01-01/model.zip')
-    assert model.observation_space.shape == (7,) and model.action_space.n == 5
-    def no_training(*args, **kwargs): raise AssertionError('Matching gate fits must be cached.')
-    monkeypatch.setattr(DQN, 'learn', no_training)
-    cached = compare_transition_dqn(daily, fitted, baseline, transition_margins, tmp_path / 'transition', config)
-    pd.testing.assert_frame_equal(cached['backtests']['JM + transition DQN'], bt)
-    with pytest.raises(ValueError, match='Changed'):
-        compare_transition_dqn(daily, fitted, baseline, transition_margins, tmp_path / 'transition', config, quantile=.3)
+    frame = dqn.aligned_inputs(daily, fitted)
+    history, penalty = dqn.training_window(frame, fitted, fitted.refits.predict_start.iloc[0], dqn.DqnConfig())
+    captured = {}
+
+    class FakeDqn:
+        def __init__(self, policy, env, **kwargs):
+            captured.update(kwargs, env=env)
+
+        def learn(self, total_timesteps):
+            captured['total_timesteps'] = total_timesteps
+
+        def save(self, path):
+            path.write_bytes(b'')
+
+    monkeypatch.setattr(dqn, 'DQN', FakeDqn)
+    config = dqn.DqnConfig(actions=dqn.Actions.JM_ADJUSTMENT)
+    dqn.fit_policy(history, penalty, fitted.refits.predict_start.iloc[0], 0.001, config, tmp_path)
+    assert {key: captured[key] for key in ('target_update_interval', 'learning_starts',
+                                           'exploration_fraction', 'total_timesteps')} == {
+        'target_update_interval': 1_000, 'learning_starts': 1_000,
+        'exploration_fraction': 0.25, 'total_timesteps': 100_000}
+    assert captured['env'].cost_multiplier == 5.0
+    assert captured['env'].actions is dqn.Actions.JM_ADJUSTMENT
