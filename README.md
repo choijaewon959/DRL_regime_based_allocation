@@ -53,3 +53,4 @@ The same notebook extends binary JM with one retained DQN policy: net excess ret
 - [MDP and DQN](docs/MDP.md) derives turnover, portfolio returns, reward and the Bellman target, including a worked trade.
 - [Bloomberg data dictionary](data/README.md) records the dividend- and split-adjusted inputs, source fields, dates and parquet schema.
 - [Project plan](docs/PLAN.md) gives the research objective, experiment sequence and presentation outline.
+- [Seed check](docs/SEED_CHECK.md) reruns both DQN studies with several training seeds and shows how far the results move.
