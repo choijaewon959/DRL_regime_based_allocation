@@ -1,49 +1,65 @@
-# Three-market experiment protocol
+# Walk-forward experiment protocol
 
-The experiment asks whether a DQN can size equity exposure more effectively than a binary regime rule or a simple fractional rule after costs. Each country contributes a separate portfolio in its domestic equity index and cash. The U.S. validation period determines the reward design. German and Japanese agents learn their own policies under that design.
+The experiment asks whether a DQN can size S&P 500 exposure better than the binary jump-model rule (JM 0/1) of Shu, Yu and Mulvey after trading costs. It follows the paper's U.S. setting: a 1990–2023 out-of-sample period, a one-day trading delay, 10 bp one-way costs and Treasury bills as the alternative asset. [Original study](https://arxiv.org/html/2402.05272)
+
+The study is U.S.-only. The paper also tests the DAX and Nikkei 225, but the committed Bloomberg histories for those indices start in 2002. The paper's method needs 20 years of history before its first test year: a 3,000-session training window and eight years of validation. The DAX and Nikkei snapshots stay in `data/bloomberg/` for data preparation and checks.
 
 ## Signals and execution
 
-Each market uses a gross total-return index and a local three-month government yield. The inputs, adjustment conventions, cash accrual and missing-yield treatment are documented with the data. [Bloomberg data dictionary](../data/README.md)
+The equity input is Bloomberg SPXT, joined to Bloomberg SPX gross total returns before September 1989. Cash earns the previous session's three-month Treasury yield divided by 252. [Data dictionary](../data/README.md)
 
-From daily excess returns, compute the logarithm of exponentially weighted downside deviation with a 10-session half-life and exponentially weighted Sortino ratios with 20- and 60-session half-lives. Downside deviation includes each positive return as a zero contribution to squared downside. Discard the first 120 sessions.
+From daily log excess returns, compute the exponentially weighted downside deviation with a 10-session half-life and exponentially weighted Sortino ratios with 20- and 60-session half-lives. Every January and July, fit the official two-state `jumpmodels` estimator on the preceding 3,000 feature rows, standardized on that window. Between refits, infer the current regime online. The state with the higher training return is the bull state. [Walk-forward code](../src/walk_forward.py)
 
-On the first trading session on or after January 1 and July 1, fit the official two-state jump model on the preceding 3,000 feature rows. Estimate clipping bounds (three standard deviations) and the feature standardization on that window. The state with higher cumulative training return receives the bull label. Between refits, infer the current state online. The paper reselected its jump penalty monthly on eight years of past validation returns. This project fixes the jump penalty at 50 across all three markets. [Original study, penalty selection](https://arxiv.org/html/2402.05272#S3.SS4.SSS3) · [Signal implementation](../src/regimes.py) · [Causality tests](../tests/test_features_regimes.py)
+At the start of each month, score every jump penalty λ in {0, 5, 15, 35, 70, 150} on the previous eight years of online signals. The validation score is the JM 0/1 strategy's Sharpe ratio after costs. The month uses the λ with the highest score. The paper does not publish its grid, so this grid is the project's choice.
 
-A signal observed at Monday's close can first be traded at Tuesday's close and first earn Wednesday's close-to-close return, assuming three consecutive trading days. The DQN sees the same delayed market information as the rules, together with its current drifted holdings and drawdown. Each evaluation split starts in cash and pays for its first equity purchase. [Accounting equations and example](MDP.md#one-transition-from-observation-to-reward) · [Environment and backtest checks](../tests/test_backtest_env.py)
+A signal observed at close t is traded at close t+1 and first earns the return of session t+2. The DQN observes the same delayed signals as JM.
 
-## Chronological splits
+## Strategies
 
-Split membership follows the date a return is realized. The holdout starts after U.S. model selection ends in December 2018. All countries share the same test calendar period and follow their own trading calendars. The table gives coverage for the committed snapshots.
+| Strategy        | Equity weight                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| Buy and hold    | 100% throughout.                                                                                  |
+| JM 0/1          | 100% on a bull signal, 0% on a bear signal.                                                       |
+| DQN             | The network's choice from 0%, 25%, 50%, 75% and 100%.                                             |
+| JM-adjusted DQN | The JM weight plus the network's adjustment from −50%, −25%, 0, +25% and +50%, clipped to 0–100%. |
 
-| Market | First online regime | DQN training | Checkpoint validation | Held-out returns |
-| --- | --- | --- | --- | --- |
-| S&P 500 | Jul 1982 | Jan 2000–Dec 2014 | Jan 2015–Dec 2018 | Jan 2019–Dec 2, 2026 |
-| DAX | Jul 2015 | Jul 2015–Dec 2016 | Jan 2017–Dec 2018 | Jan 2019–Dec 2, 2026 |
-| Nikkei 225 | Jan 2015 | Jan 2015–Dec 2016 | Jan 2017–Dec 2018 | Jan 2019–Dec 2, 2026 |
+All strategies pay 10 bp per unit of weight traded, earn the Treasury return on the remainder and carry wealth across the whole period. Establishing the first position is free, as in the JM backtest. [MDP, reward and DQN update](MDP.md)
 
-The shorter foreign histories leave 382 German and 487 Japanese training decisions, compared with 3,773 in the United States. Germany and Japan therefore use a later training cutoff and two years of validation. Their 252-session training episodes overlap heavily. A longer U.S. experiment could refit agents at successive historical cutoffs and join their subsequent test periods. The implemented experiment keeps each selected DQN frozen throughout the holdout while the jump model continues its scheduled refits. [U.S. splits and signal timing](../src/market_frame.py) · [International splits and coverage](../src/international.py)
+## DQN walk-forward
 
-## Strategies and selection
+On each JM refit date, train a fresh network on the preceding eight years and use it for the next six months. The first network trains on 1982–1989 and the last on 2015–2023, 68 networks per run. A network first earns returns two sessions after its refit, the same delay as the JM signal. Features are standardized on each training window. Holdings, wealth and drawdown carry across refits, and a weight change at a refit pays costs.
 
-| Strategy | Target equity exposure |
-| --- | --- |
-| Buy-and-hold | Invest fully in the equity index at entry. |
-| Binary jump-model rule | Hold 100% equity on a bull label and cash on a bear label. |
-| Fractional rule | Average the last ten bull indicators and round to the nearest 25% exposure. Hold cash until ten labels are available. |
-| DQN | Take the highest-valued action on the same five-level grid. The full state includes market features, regime, drifted equity weight and drawdown. |
+Training labels come from the JM path that was actually traded. Before 1990 no monthly λ selection exists yet, so those training rows use the online labels of the λ selected at the refit. Each network trains for 100,000 steps on random 252-session episodes and is used as trained. No checkpoint is chosen on any later return.
 
-All four use the same cash return, drift and 10 basis point one-way cost per unit of turnover. The DQN reward includes net excess return and a penalty for deepening drawdown. The training coefficient κ controls that penalty. The jump penalty λ controls how readily the estimated market regime changes. [MDP, reward and DQN update](MDP.md)
+## Chronological split
 
-1. **U.S. reward selection.** Train full-state DQNs at κ = 0, 1 and 3 for each requested seed. Score greedy policies every 10,000 steps and retain the checkpoint with the highest validation Sharpe for each run. Select κ by median validation Sharpe across seeds, taking the smaller κ on a tie.
-2. **U.S. state ablations.** At the selected κ, train three additional policies using features alone, the label alone, and features plus the label. Compare these with the full state to measure the contribution of market signals and portfolio information. Freeze the design and checkpoint choices before holdout evaluation.
-3. **Germany and Japan.** Transfer the U.S. full-state design, selected κ, network, action grid, cost, training budget and checkpoint rule. Fit the jump model, DQN feature scaler and agent separately on each market's history. Each seed's foreign validation score selects its local checkpoint.
-4. **Evaluation.** Replay the selected checkpoints and verify that their validation Sharpe matches the score recorded during training. Score the three rules and each greedy policy on the same sessions within a market. The standard U.S. study has six training runs per seed, with one additional run per seed in each foreign market. [Training tests](../tests/test_train.py) · [Evaluation tests](../tests/test_evaluate.py) · [International tests](../tests/test_international.py)
+| Period    | Role                                                                         |
+| --------- | ---------------------------------------------------------------------------- |
+| 1990–2006 | Design. The training-cost multiplier and the action design were chosen here. |
+| 2007–2023 | Confirmation. Reported, not used for any choice.                             |
+| 1990–2023 | Comparison with the paper's Table 4.                                         |
+
+Each period restarts wealth and drawdown at its first session. The DQN is trained in the same walk-forward way in every period; the split governs only which returns may inform a design choice.
+
+Two choices were made on 1990–2006.
+
+- **Training-cost multiplier.** The training reward charges five times the real cost per unit traded. Multipliers 1, 2, 3 and 5 were compared on 1990–2006, and 5 had the highest Sharpe and the lowest turnover.
+- **Action design.** The JM-adjusted design had a higher 1990–2006 Sharpe than the weight design over three seeds.
+
+The other training settings fix a defect rather than tune a result. The previous 20,000-step fits kept Stable-Baselines3's 10,000-step target-network interval, so each fit updated its target network twice. The current fits update it every 1,000 steps.
+
+The research runs behind these choices also computed 2007–2023 results, so the confirmation period is not untouched. The choices themselves used 1990–2006 only.
+
+## Seeds and statistics
+
+Every design runs with seeds 0 to 4, fixed before the runs. Tables report the seed mean of each metric and the lowest and highest seed Sharpe. Charts show seed 0.
+
+For each design and period, the test statistic is the seed-mean Sharpe minus JM's Sharpe. A circular block bootstrap with 63-session blocks and 2,000 draws resamples dates jointly for JM and every seed. The two-sided p-value is the share of centered draws at least as far from zero as the observed difference. [Study code](../src/walk_forward_dqn_seeds.py)
 
 ## Reading the results
 
-Report cumulative and annualized net return, annualized volatility, net excess Sharpe, maximum drawdown, annual one-way turnover and mean equity exposure. Sharpe uses the sample standard deviation of daily net excess returns and a 252-session year. A constant excess-return path receives Sharpe zero by convention. Drawdown is the positive peak-to-trough loss. A turnover of 1.0 means trades totaling one portfolio value per year. [Metric definitions](../src/backtest.py)
+Sharpe is the annualized mean daily net excess return over its standard deviation, with 252 sessions a year. Turnover is the total weight traded per year; 1.0 means one portfolio value. Read Sharpe together with volatility, drawdown and mean equity weight. Lower exposure alone reduces losses and gains.
 
-Compare a DQN with the binary and fractional rules to assess learned sizing, and with buy-and-hold to assess the entire timing strategy. Read drawdown alongside exposure and turnover. Holding less equity can reduce losses while giving up gains. The flat trading cost omits market impact and variation in spreads. Local bill yields can be negative, and cash accrual uses a trading-session approximation.
+To show what each DQN learned, the study reports how often its weight differs from JM's, separately on bull and bear days. It also splits the DQN's annual return gap against JM into the part earned on bull days and the part earned on bear days. The two parts sum to the whole gap.
 
-For multiple seeds, the tables report the median and range separately for each metric. The median Sharpe and median drawdown can come from different policies. Seed dispersion measures optimization variability on one market history. Estimating uncertainty about the performance difference would also require accounting for serial dependence and common shocks across markets. [Reproduction commands and output locations](../README.md)
+Five seeds show how much training randomness moves a result. They do not make the 34 years of history more than one sample, and the bootstrap p-values do not correct for the number of designs tried during research.
