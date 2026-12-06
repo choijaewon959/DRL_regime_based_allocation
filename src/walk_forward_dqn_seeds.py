@@ -113,23 +113,31 @@ def deviation_table(jm, dqn_runs):
     return pd.DataFrame(rows)
 
 
-def _sharpe(excess):
-    return np.sqrt(252) * excess.mean(axis=0) / excess.std(axis=0, ddof=1)
+def _sharpe(excess, cash):
+    """Match performance(): mean excess return divided by net-return volatility."""
+    net = excess + cash[:, None]
+    return np.sqrt(252) * excess.mean(axis=0) / net.std(axis=0, ddof=1)
 
 
-def sharpe_gap_test(jm_excess, dqn_excess, samples=BOOTSTRAP_SAMPLES, block=BLOCK_SESSIONS, seed=0):
+def sharpe_gap_test(jm_excess, dqn_excess, cash_return,
+                    samples=BOOTSTRAP_SAMPLES, block=BLOCK_SESSIONS, seed=0):
     """Seed-mean Sharpe minus JM's Sharpe, with a two-sided circular block bootstrap p-value.
 
-    Dates are resampled jointly for JM and every seed, which keeps their daily
-    co-movement and serial dependence within each block.
+    Dates are resampled jointly for cash, JM and every seed, which keeps their
+    daily co-movement and serial dependence within each block. The denominator
+    is net-return volatility, exactly as in the reported performance tables.
     """
+    if not jm_excess.index.equals(dqn_excess.index) or not jm_excess.index.equals(cash_return.index):
+        raise ValueError("JM, DQN and cash returns must have identical date indices.")
     returns = np.column_stack([jm_excess.to_numpy(), dqn_excess.to_numpy()])
-    observed = _sharpe(returns[:, 1:]).mean() - _sharpe(returns[:, :1])[0]
+    cash = cash_return.to_numpy()
+    observed = _sharpe(returns[:, 1:], cash).mean() - _sharpe(returns[:, :1], cash)[0]
     rng = np.random.default_rng(seed)
     n = len(returns)
     starts = rng.integers(0, n, size=(samples, -(-n // block)))
     index = ((starts[:, :, None] + np.arange(block)) % n).reshape(samples, -1)[:, :n]
-    draws = np.array([_sharpe(returns[i, 1:]).mean() - _sharpe(returns[i, :1])[0] for i in index])
+    draws = np.array([_sharpe(returns[i, 1:], cash[i]).mean()
+                      - _sharpe(returns[i, :1], cash[i])[0] for i in index])
     return observed, float(np.mean(np.abs(draws - observed) >= abs(observed)))
 
 
@@ -139,7 +147,8 @@ def significance_table(jm, dqn_runs):
         seeds = sorted(seed for name, seed in dqn_runs if name == design)
         for period, (start, end) in PERIODS.items():
             excess = pd.DataFrame({seed: dqn_runs[design, seed].excess_return.loc[start:end] for seed in seeds})
-            gap, p = sharpe_gap_test(jm.excess_return.loc[start:end], excess)
+            cash = (jm.net_return - jm.excess_return).loc[start:end]
+            gap, p = sharpe_gap_test(jm.excess_return.loc[start:end], excess, cash)
             rows.append({"strategy": design, "period": period, "Sharpe minus JM": gap, "p-value": p})
     return pd.DataFrame(rows)
 

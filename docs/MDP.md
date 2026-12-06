@@ -32,7 +32,7 @@ $$
 r^p_t=r^T_t+w_t x_t-c\,|w_t-w_{t-1}|.
 $$
 
-This is the accounting of the JM backtest: the weight is reset to its target every session, costs are charged on the change in target, and establishing the first position is free.
+This is the accounting of the JM backtest: the weight is reset to its target every session, costs are charged on the change in target, and establishing the first position is free. Maintaining a fractional target requires rebalancing after market moves; those drift-related trades are omitted by this approximation.
 
 The training reward, in percent, is
 
@@ -40,15 +40,17 @@ $$
 R_t=100\,\big[w_t x_t-m\,c\,|w_t-w_{t-1}|\big],\qquad m=5.
 $$
 
-The training-cost multiplier $m$ makes each trade five times as expensive while the network learns. The backtest still charges the real cost $c$. With $m=1$ the gap between the values of neighboring actions was often smaller than the cost of a 25% trade, so the greedy policy switched on noise and traded the portfolio about seven times a year. A larger $m$ makes a change of weight worthwhile only when the network expects a lasting gain. $m$ was chosen on 1990–2006. [Chronological split](METHODOLOGY.md#chronological-split)
+The training-cost multiplier $m$ makes each trade five times as expensive while the network learns. The backtest still charges the real cost $c$. The original agent traded the portfolio about seven times a year; a larger $m$ penalizes switching more strongly relative to expected return. This changes the learning objective rather than guaranteeing a particular policy or turnover. $m$ was chosen using 1990–2006 scores, and other training settings also changed. [Chronological split](METHODOLOGY.md#chronological-split)
 
 For example, the JM-adjusted DQN holds 0% on a bear day and moves to 25% the next day, when equity returns 1% and bills 0.01%. The portfolio earns $0.0001+0.25\times0.0099-0.001\times0.25=0.2325\%$. The training reward is $100\,[0.25\times0.0099-5\times0.001\times0.25]=0.1225$.
 
 ## What the network learns
 
-The network maps an observation to an estimated discounted value for each action. For a transition $(s,a,R,s')$ the target is $R+\gamma\max_{a'}Q_{\bar\theta}(s',a')$ with $\gamma=0.99$, where $Q_{\bar\theta}$ is a target network copied from the online network every 1,000 steps. A Huber loss fits $Q_\theta(s,a)$ to this target on minibatches of 32 drawn from a 50,000-transition replay buffer. Learning starts after 1,000 steps. Exploration is epsilon-greedy, decaying linearly from 1 to 0.05 over the first 25,000 of 100,000 steps. The network has two hidden layers of 32 units and learning rate $10^{-4}$. [Stable-Baselines3 DQN](https://stable-baselines3.readthedocs.io/en/master/modules/dqn.html)
+The network maps an observation to an estimated discounted value for each action. For a transition $(s,a,R,s')$ the target is $R+\gamma(1-d)\max_{a'}Q_{\bar\theta}(s',a')$ with $\gamma=0.99$, where $d$ marks true termination and $Q_{\bar\theta}$ is a target network copied from the online network every 1,000 environment steps. A Huber loss fits $Q_\theta(s,a)$ to this target on minibatches of 32 drawn from a 50,000-transition replay buffer, with one gradient update every four environment steps. Learning starts after 1,000 steps. Exploration is epsilon-greedy, decaying linearly from 1 to 0.05 over the first 25,000 of 100,000 steps. The network has two hidden layers of 32 ReLU units and learning rate $10^{-4}$. This is vanilla DQN, not Double DQN. [Stable-Baselines3 DQN](https://stable-baselines3.readthedocs.io/en/master/modules/dqn.html)
 
 Each training episode starts in cash on a random date of the eight-year window and lasts 252 sessions. The windows overlap, so the network sees the same history many times with different actions. They are not independent market paths.
+
+An episode ending before the training data ends is a time-limit truncation, and Stable-Baselines3 retains the bootstrap term. Reaching the end of the available training data is a true termination. The six inputs are an approximate state representation: they are not proven sufficient to make financial returns Markov. The agent's actions affect its holdings, costs and wealth, while the historical market path remains exogenous.
 
 The deployed policy takes the highest-valued action every session. A fresh network replaces it every January and July.
 

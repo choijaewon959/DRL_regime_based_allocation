@@ -53,8 +53,24 @@ def test_seed_summary_averages_seeds_and_keeps_the_sharpe_range():
 def test_sharpe_gap_test_finds_no_gap_for_jm_itself_and_a_clear_gap_for_noise():
     rng = np.random.default_rng(1)
     jm = pd.Series(rng.normal(0.0005, 0.01, 2_000))
-    gap, p = sharpe_gap_test(jm, pd.DataFrame({0: jm, 1: jm}), samples=200)
+    cash = pd.Series(0.0, index=jm.index)
+    gap, p = sharpe_gap_test(jm, pd.DataFrame({0: jm, 1: jm}), cash, samples=200)
     assert gap == pytest.approx(0) and p == 1
     worse = pd.DataFrame({0: jm - 0.001, 1: jm - 0.001})
-    gap, p = sharpe_gap_test(jm, worse, samples=200)
+    gap, p = sharpe_gap_test(jm, worse, cash, samples=200)
     assert gap < 0 and p < 0.01
+
+
+def test_bootstrap_statistic_matches_reported_sharpe_with_time_varying_cash():
+    dates = pd.bdate_range("2000-01-03", periods=100)
+    rng = np.random.default_rng(7)
+    daily = pd.DataFrame({"cash_return": rng.uniform(0.0, 0.003, len(dates)),
+                          "excess_return": rng.normal(0.001, 0.01, len(dates))}, index=dates)
+    jm = wf.backtest(daily, pd.Series((np.arange(len(dates)) // 10) % 2, index=dates))
+    runs = [wf.backtest(daily, pd.Series(weight, index=dates)) for weight in (0.25, 0.75)]
+    excess = pd.DataFrame({i: bt.excess_return for i, bt in enumerate(runs)})
+    gap, _ = sharpe_gap_test(jm.excess_return, excess, daily.cash_return, samples=20)
+    expected = np.mean([wf.performance(bt).Sharpe for bt in runs]) - wf.performance(jm).Sharpe
+    assert gap == pytest.approx(expected, abs=1e-12)
+    with pytest.raises(ValueError, match="identical date indices"):
+        sharpe_gap_test(jm.excess_return, excess.iloc[::-1], daily.cash_return, samples=20)

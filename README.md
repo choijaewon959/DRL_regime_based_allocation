@@ -44,9 +44,11 @@ S&P 500 with Treasury bills, one-day delay and 10 bp costs. DQN rows are means o
 | DQN             | 10.3% | 15.4%      | −36.6%       | 1.7             | 83%                |
 | JM-adjusted DQN | 10.3% | 13.0%      | −32.2%       | 1.6             | 79%                |
 
-- **The JM-adjusted DQN matches JM over 1990–2023** (0.61 against 0.60) with the same drawdown. It trails JM on 1990–2006 and leads on 2007–2023. No difference from JM is statistically significant: the bootstrap p-values are 0.28, 0.31 and 0.84 for the three periods.
+- **The JM-adjusted DQN has similar observed performance to JM over 1990–2023** (0.61 against 0.60), with maximum drawdowns of 32.2% and 32.4%. It trails JM on 1990–2006 and leads on 2007–2023. No difference from JM is statistically significant: the bootstrap p-values are approximately 0.28, 0.31 and 0.84 for the three periods. Failure to reject a difference does not establish equivalence.
 - **The DQN improves on the original 20,000-step DQN** (0.54 against a seven-seed mean of 0.44) and trades 1.7 times a year instead of 7.3. It is still below JM over 1990–2023. [Original seed check](docs/SEED_CHECK.md)
-- **Both are below the paper's 0.68.** The paper's own JM number is higher than this replication's, so the fair comparison is with JM on the same data: the JM-adjusted DQN is level with it.
+- **Both are below the paper's 0.68.** The paper's own JM number is higher than this replication's, so the fair comparison is with JM on the same data, where the JM-adjusted DQN has a similar observed Sharpe.
+
+This is an exploratory study. Earlier research runs exposed 2007–2023 results, so the period labelled "confirmation" is not an untouched holdout. The p-values do not adjust for the designs tried during research.
 
 ### What the agents learned
 
@@ -69,9 +71,9 @@ The DQN mostly ignores the bear signal: it holds 69% equity on bear days, which 
 
 ### What worked and what did not
 
-- **Training long enough worked.** The original fits ran 20,000 steps with a target network synced every 10,000 steps, so each network was trained against only two targets. The current fits run 100,000 steps and sync every 1,000.
-- **Charging five times the trading cost during training worked.** The original agent valued neighboring weights within less than one trade's cost of each other, so it switched on noise. With the larger training cost it trades 1.6–1.7 times a year.
-- **Starting from JM worked.** The JM-adjusted design makes "do nothing" mean "follow JM", so the agent only has to learn when to depart from it. It has a narrower seed range than the DQN (0.56–0.63 against 0.43–0.62) and the same drawdown as JM.
+- **The revised training setup improved the observed results.** Fits increased from 20,000 to 100,000 steps and target updates from every 10,000 to every 1,000 steps. Learning-start and exploration settings also changed. These changes give the network more opportunities to learn; they do not establish convergence.
+- **The final agents use five times the trading cost during training and trade less.** The multiplier penalizes switching more strongly and was selected using 1990–2006 scores. With the revised training setup, the agents trade 1.6–1.7 times a year. The original-to-final comparison changes several settings, so its entire improvement cannot be attributed to the multiplier alone.
+- **The JM-adjusted action design improved the observed result.** Zero adjustment means "follow JM"; this can still require a trade when JM switches regime. The network is trained from scratch, without JM pretraining. It has a narrower seed range than the direct-weight DQN (0.56–0.63 against 0.43–0.62) and a similar maximum drawdown to JM (32.2% against 32.4%).
 - **Neither design adds a signal JM does not have.** Both see JM's own features and label. Most of the remaining gain is a choice of how much equity to hold in a bear regime, not better timing of regime changes.
 - **The reward does not reward lower risk.** It pays return net of costs. JM's bear label mainly marks high volatility, not negative returns, so a return-seeking agent has a reason to stay invested in bear regimes. That raises return and volatility together.
 - **Earlier research runs tried other ideas that did not pass the 1990–2006 test:** a continuous regime probability as an input, a mean–variance reward penalty, and macro, implied-volatility, rates and credit inputs. The extra inputs raised turnover and overfitting more than they added signal.

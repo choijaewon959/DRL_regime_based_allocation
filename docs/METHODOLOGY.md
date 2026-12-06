@@ -8,7 +8,7 @@ The study is U.S.-only. The paper also tests the DAX and Nikkei 225, but the com
 
 The equity input is Bloomberg SPXT, joined to Bloomberg SPX gross total returns before September 1989. Cash earns the previous session's three-month Treasury yield divided by 252. [Data dictionary](../data/README.md)
 
-From daily log excess returns, compute the exponentially weighted downside deviation with a 10-session half-life and exponentially weighted Sortino ratios with 20- and 60-session half-lives. Every January and July, fit the official two-state `jumpmodels` estimator on the preceding 3,000 feature rows, standardized on that window. Between refits, infer the current regime online. The state with the higher training return is the bull state. [Walk-forward code](../src/walk_forward.py)
+From daily log excess returns, compute the exponentially weighted downside deviation with a 10-session half-life and exponentially weighted Sortino ratios with 20- and 60-session half-lives. Every January and July, fit the official two-state `jumpmodels` estimator on 3,000 feature rows ending at that session's close, standardized on that window. Between refits, infer the current regime online. The state with the higher cumulative training excess return is the bull state. [Walk-forward code](../src/walk_forward.py)
 
 At the start of each month, score every jump penalty λ in {0, 5, 15, 35, 70, 150} on the previous eight years of online signals. The validation score is the JM 0/1 strategy's Sharpe ratio after costs. The month uses the λ with the highest score. The paper does not publish its grid, so this grid is the project's choice.
 
@@ -46,9 +46,9 @@ Two choices were made on 1990–2006.
 - **Training-cost multiplier.** The training reward charges five times the real cost per unit traded. Multipliers 1, 2, 3 and 5 were compared on 1990–2006, and 5 had the highest Sharpe and the lowest turnover.
 - **Action design.** The JM-adjusted design had a higher 1990–2006 Sharpe than the weight design over three seeds.
 
-The other training settings fix a defect rather than tune a result. The previous 20,000-step fits kept Stable-Baselines3's 10,000-step target-network interval, so each fit updated its target network twice. The current fits update it every 1,000 steps.
+The training setup also changed: fits increased from 20,000 to 100,000 steps, target-network updates increased from every 10,000 to every 1,000 steps, learning starts moved from 100 to 1,000 steps, and the exploration fraction increased from 0.1 to 0.25. Two target updates were a training limitation, not an implementation error. Comparing the original and final agents does not isolate the effect of the training-cost multiplier.
 
-The research runs behind these choices also computed 2007–2023 results, so the confirmation period is not untouched. The choices themselves used 1990–2006 only.
+The research runs behind these choices also computed 2007–2023 results, so the confirmation period is not untouched. The choices themselves used 1990–2006 scores, but prior exposure prevents treating the later period as an independent confirmatory test. "Confirmation" below names the later reporting period; the overall study is exploratory.
 
 ## Seeds and statistics
 
@@ -58,7 +58,7 @@ For each design and period, the test statistic is the seed-mean Sharpe minus JM'
 
 ## Reading the results
 
-Sharpe is the annualized mean daily net excess return over its standard deviation, with 252 sessions a year. Turnover is the total weight traded per year; 1.0 means one portfolio value. Read Sharpe together with volatility, drawdown and mean equity weight. Lower exposure alone reduces losses and gains.
+Sharpe is the annualized mean daily net excess return divided by annualized standard deviation of daily net portfolio returns, with 252 sessions a year. The bootstrap uses this same convention and resamples cash returns jointly with strategy returns. Turnover measures changes in target equity weights per year; 1.0 means changes totaling one portfolio value. This accounting omits trades needed to offset weight drift while maintaining an unchanged fractional target. Read Sharpe together with volatility, drawdown and mean equity weight. Lower exposure alone reduces losses and gains.
 
 To show what each DQN learned, the study reports how often its weight differs from JM's, separately on bull and bear days. It also splits the DQN's annual return gap against JM into the part earned on bull days and the part earned on bear days. The two parts sum to the whole gap.
 
