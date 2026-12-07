@@ -1,56 +1,100 @@
-# Learning fractional equity exposure with DQN
+# Learning equity exposure on top of a jump-model regime signal
 
-Can a regime-aware agent improve on simple exposure smoothing after trading costs? This graduate deep reinforcement learning project compares DQN with buy-and-hold, binary jump-model switching and a five-level fractional rule. Each experiment holds one domestic equity index and local cash. U.S. validation selects the reward design. Germany and Japan test whether that design travels to other markets. [Shu, Yu and Mulvey (2024)](https://arxiv.org/html/2402.05272)
+Can a DQN size S&P 500 exposure better than the binary jump-model rule (JM 0/1) of Shu, Yu and Mulvey after trading costs? The project replicates the paper's U.S. walk-forward study for 1990–2023, then trains two DQN designs on the same delayed signal, costs and Treasury income. [Shu, Yu and Mulvey (2024)](https://arxiv.org/html/2402.05272)
+
+- **DQN** chooses a target equity weight: 0%, 25%, 50%, 75% or 100%.
+- **JM-adjusted DQN** chooses a change to JM's weight: −50%, −25%, 0, +25% or +50%, clipped to 0–100%. Choosing 0 follows JM exactly.
 
 ## Reproduce the project
 
-Install uv and use Python 3.12. From the project root in PowerShell:
+Install uv and use Python 3.12. From the project root:
 
-```powershell
+```
 uv sync --locked --python 3.12
-Copy-Item .env.template .env
-uv run --env-file .env python -m src.run_project --seeds 0 --workers 2
-```
-
-The command trains and evaluates all three markets and writes a self-contained presentation to `results/seeds-0/report/presentation.html`. Use the arrow keys to present. Set `--seeds 0 1 2 3 4` for the five-seed study. Each seed set gets its own output folder. Matching completed training runs can be reused. The included seed is an example chosen in advance.
-
-**Data mode.** Leave `USE_BBG=false` in `.env` to use the committed parquet snapshots offline. Set it to `true` to refresh them on a Windows machine with a logged-in Bloomberg Terminal. The research stages read parquet in either mode. [Tickers, fields and coverage](data/README.md)
-
-To prepare or check data on its own, use `uv run --env-file .env python -m src.international_data`. Append `--markets us` for just the S&P 500. This command replaces the former U.S.-only `src.prepare_data` and `src.bbg_collector` workflow.
-
-**Notebook.** Open [the final notebook](notebooks/02_results.ipynb), choose the seeds in the first code cell, and run all cells. It runs the same pipeline, shows a trained network's five action values, reconstructs a trade, and connects the resulting allocations to the three-market comparison.
-
-```powershell
-uv run --env-file .env jupyter lab notebooks/02_results.ipynb
-```
-
-The committed notebook has cleared outputs. To save a local executed copy:
-
-```powershell
-uv run --env-file .env jupyter nbconvert --to notebook --execute notebooks/02_results.ipynb --ExecutePreprocessor.timeout=-1 --output-dir results/notebooks
+uv run python -m src.international_data --markets us
+uv run python -m src.walk_forward_dqn_seeds --seeds 0 1 2 3 4 --workers 8
 uv run pytest -q
 ```
 
+The second command checks the committed S&P 500 snapshot offline. To refresh it from a logged-in Bloomberg Terminal on Windows, copy `.env.template` to `.env`, set `USE_BBG=true` and add `--env-file .env` after `uv run`. [Tickers, fields and coverage](data/README.md)
+
+The third command trains both DQN designs for five seeds: 680 networks, about 35 minutes with eight workers on a laptop. It fits the jump model first if `.cache/walk_forward` is empty, which takes longer than the DQN training. Finished fits are reused.
+
+**Notebook.** [The final notebook](notebooks/regime_allocation.ipynb) loads the data, runs the walk-forward JM for 1-, 5- and 10-day delays, and then runs or reuses the DQN study. The committed copy has cleared outputs. To save an executed copy:
+
+```
+uv run jupyter nbconvert --to notebook --execute notebooks/regime_allocation.ipynb --ExecutePreprocessor.timeout=-1 --output-dir results/notebooks
+```
+
+## Results
+
+S&P 500 with Treasury bills, one-day delay and 10 bp costs. DQN rows are means over seeds 0 to 4, with the lowest and highest seed in brackets. The paper reports JM 0/1 Sharpe 0.68 for 1990–2023 (Table 4). This replication's monthly λ grid gives 0.60.
+
+| Sharpe          | 1990–2006 (design) | 2007–2023 (confirmation) | 1990–2023         |
+| --------------- | ------------------ | ------------------------ | ----------------- |
+| Buy and hold    | 0.47               | 0.50                     | 0.48              |
+| JM 0/1          | 0.72               | 0.51                     | 0.60              |
+| DQN             | 0.50 [0.43, 0.58]  | 0.58 [0.44, 0.67]        | 0.54 [0.43, 0.62] |
+| JM-adjusted DQN | 0.66 [0.63, 0.71]  | 0.57 [0.50, 0.63]        | 0.61 [0.56, 0.63] |
+
+| 1990–2023       | CAGR  | Volatility | Max drawdown | Traded per year | Mean equity weight |
+| --------------- | ----- | ---------- | ------------ | --------------- | ------------------ |
+| Buy and hold    | 10.2% | 18.2%      | −55.3%       | 0.0             | 100%               |
+| JM 0/1          | 9.8%  | 12.4%      | −32.4%       | 1.1             | 73%                |
+| DQN             | 10.3% | 15.4%      | −36.6%       | 1.7             | 83%                |
+| JM-adjusted DQN | 10.3% | 13.0%      | −32.2%       | 1.6             | 79%                |
+
+- **The JM-adjusted DQN has similar observed performance to JM over 1990–2023** (0.61 against 0.60), with maximum drawdowns of 32.2% and 32.4%. It trails JM on 1990–2006 and leads on 2007–2023. No difference from JM is statistically significant: the bootstrap p-values are approximately 0.28, 0.31 and 0.84 for the three periods. Failure to reject a difference does not establish equivalence.
+- **The DQN improves on the original 20,000-step DQN** (0.54 against a seven-seed mean of 0.44) and trades 1.7 times a year instead of 7.3. It is still below JM over 1990–2023. [Original seed check](docs/SEED_CHECK.md)
+- **Both are below the paper's 0.68.** The paper's own JM number is higher than this replication's, so the fair comparison is with JM on the same data, where the JM-adjusted DQN has a similar observed Sharpe.
+
+This is an exploratory study. Earlier research runs exposed 2007–2023 results, so the period labelled "confirmation" is not an untouched holdout. The p-values do not adjust for the designs tried during research.
+
+### What the agents learned
+
+1990–2023, means over five seeds. A day counts as "away from JM" when the DQN holds a different weight from JM. The return gap is the DQN's net excess return minus JM's, after costs.
+
+|                                     | DQN   | JM-adjusted DQN |
+| ----------------------------------- | ----- | --------------- |
+| Days away from JM                   | 36%   | 16%             |
+| JM bull days away from JM           | 22%   | 3%              |
+| JM bear days away from JM           | 75%   | 51%             |
+| Mean weight on bull days (JM: 100%) | 88%   | 99%             |
+| Mean weight on bear days (JM: 0%)   | 69%   | 23%             |
+| Return gap vs JM per year           | +0.9% | +0.5%           |
+| from bull days                      | −0.9% | −0.1%           |
+| from bear days                      | +1.8% | +0.6%           |
+
+**The edge over JM comes from not being fully in cash during bear signals, and most of it comes from one rebound.** The JM-adjusted DQN follows JM on 97% of bull days. On about half of bear days it keeps 25–50% in equity, and that is where its whole return gain over JM comes from. This partial exposure hedges against JM coming back late after a sharp rebound. March–July 2020 alone adds about 14% against JM. Smaller gains come in 2010, 2011 and 2015, and the long bear markets cost about 6% in 2000–2003, 2.5% in 2008–2009 and 1.5% in 2022. Without 2020, JM leads with a Sharpe of 0.70 against 0.67.
+
+The DQN mostly ignores the bear signal: it holds 69% equity on bear days, which gains 1.8% a year there, but it gives back half of that by holding only 88% on bull days. The extra bear-day exposure also adds volatility, so the JM-adjusted DQN's 0.5% return gain becomes only a 0.01 Sharpe gain.
+
+### What worked and what did not
+
+- **The revised training setup improved the observed results.** Fits increased from 20,000 to 100,000 steps and target updates from every 10,000 to every 1,000 steps. Learning-start and exploration settings also changed. These changes give the network more opportunities to learn; they do not establish convergence.
+- **The final agents use five times the trading cost during training and trade less.** The multiplier penalizes switching more strongly and was selected using 1990–2006 scores. With the revised training setup, the agents trade 1.6–1.7 times a year. The original-to-final comparison changes several settings, so its entire improvement cannot be attributed to the multiplier alone.
+- **The JM-adjusted action design improved the observed result.** Zero adjustment means "follow JM"; this can still require a trade when JM switches regime. The network is trained from scratch, without JM pretraining. It has a narrower seed range than the direct-weight DQN (0.56–0.63 against 0.43–0.62) and a similar maximum drawdown to JM (32.2% against 32.4%).
+- **Neither design adds a signal JM does not have.** Both see JM's own features and label. Most of the remaining gain is a choice of how much equity to hold in a bear regime, not better timing of regime changes.
+- **The reward does not reward lower risk.** It pays return net of costs. JM's bear label mainly marks high volatility, not negative returns, so a return-seeking agent has a reason to stay invested in bear regimes. That raises return and volatility together.
+- **Earlier research runs tried other ideas that did not pass the 1990–2006 test:** a continuous regime probability as an input, a mean–variance reward penalty, and macro, implied-volatility, rates and credit inputs. The extra inputs raised turnover and overfitting more than they added signal.
+
 ## Find a result
 
-The table uses paths relative to a study directory, such as `results/seeds-0/`. Git ignores generated results. To keep a study with changed inputs alongside an earlier run, pass a fresh directory to `--results-root`.
+| Path                                               | Contents                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------ |
+| `results/spxt_walk_forward/dqn/summary.csv`        | Seed-mean metrics with the Sharpe range, by period                 |
+| `results/spxt_walk_forward/dqn/metrics.csv`        | Every strategy, seed and period                                    |
+| `results/spxt_walk_forward/dqn/deviation.csv`      | Days away from JM and the return gap by regime, per seed           |
+| `results/spxt_walk_forward/dqn/significance.csv`   | Seed-mean Sharpe minus JM with bootstrap p-values                  |
+| `results/spxt_walk_forward/dqn/<design>/seed_<k>/` | Daily backtests, refit audit, settings and the 68 trained networks |
+| `results/notebooks/regime_allocation.ipynb`        | Executed notebook                                                  |
 
-| Path in the study | Contents |
-| --- | --- |
-| `selection.json` and `runs/` | Frozen U.S. design, per-seed checkpoints and training curves |
-| `evaluation/` | U.S. metrics, daily portfolio paths and evaluation figures' source data |
-| `international/summary.md` | Held-out results for all three markets |
-| `international/de/` and `international/jp/` | Local split coverage, runs, metrics, daily paths, equity curves and allocations |
-| `report/presentation.html` | Self-contained ten-minute deck with embedded charts |
+Git ignores `results/`.
 
 ## Project documents
 
-For the separate monthly-λ walk-forward analysis, execute `notebooks/regime_allocation.ipynb`. It uses log excess returns with square-root downside measures, reads only `data/bloomberg/spxt_index_daily.parquet`, uses 1970 onward for initial training and 1982–1989 validation, and evaluates 1990–2023. The notebook shows regimes, Treasury allocation and performance for 1-, 5- and 10-day trading delays, with λ selected separately for each delay. Outputs are in `results/spxt_walk_forward/`. [Data details](data/README.md#monthly-λ-walk-forward-notebook)
-
-The same notebook extends binary JM with one retained DQN policy: net excess return after trading costs, using the delayed bull/bear indicator. Its six inputs are the three market features, indicator, previous equity weight and portfolio drawdown; actions are 0%, 25%, 50%, 75% and 100% equity. Fit a fresh policy every January and July on the preceding eight years, starting with 1982–1989. Use seed 42, hidden layers [32,32], 20,000 steps per fit and the final checkpoint. Evaluate 1990–2023 with the same Treasury income, delay and costs as JM, carrying wealth and holdings across refits. This design was retained after exploratory comparisons on the evaluation period. Outputs are in `results/spxt_walk_forward/dqn_net_excess/`. A transition-only extension enforces JM on stable days and gives DQN control only when the absolute official JM DP cost difference falls below its past eight-year 20th-percentile cutoff. The cutoff is frozen between refits, and a binary eligibility flag supplements the original state. The policy is retrained with this gate and the same net-excess reward, including all sessions and handoff costs. Its comparison is saved in `results/spxt_walk_forward/dqn_transitions/`.
-
-- [Experiment protocol](docs/METHODOLOGY.md) covers signal timing, the three markets' train/validation/test periods, baselines and selection rules. The reported experiment uses a fixed DQN holdout starting in 2019.
-- [MDP and DQN](docs/MDP.md) derives turnover, portfolio returns, reward and the Bellman target, including a worked trade.
-- [Bloomberg data dictionary](data/README.md) records the dividend- and split-adjusted inputs, source fields, dates and parquet schema.
-- [Project plan](docs/PLAN.md) gives the research objective, experiment sequence and presentation outline.
-- [Seed check](docs/SEED_CHECK.md) reruns both DQN studies with several training seeds and shows how far the results move.
+- [Experiment protocol](docs/METHODOLOGY.md) covers the JM replication, signal timing, DQN walk-forward, the 1990–2006 / 2007–2023 split, seeds and the significance test.
+- [MDP and DQN](docs/MDP.md) gives the state, both action meanings, the reward with its training-cost multiplier, the DQN update and a worked trade.
+- [Bloomberg data dictionary](data/README.md) records the inputs, source fields, dates and parquet schema.
+- [Project plan](docs/PLAN.md) gives the research objective, stages and talk outline.
+- [Seed check](docs/SEED_CHECK.md) shows how far the original 20,000-step DQN moved across seven seeds.

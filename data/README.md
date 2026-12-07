@@ -35,6 +35,6 @@ The three Bloomberg snapshots and their provenance are included in the repositor
 
 Initial model training begins in 1970; initial online validation is 1982–1989. Performance covers January 1990–December 2023. Use log excess returns, a square-root downside feature and square-root Sortino denominators, no clipping, `jump_penalty=λ`, semiannual 3,000-session refits and separate monthly eight-year λ selection for delays 1, 5 and 10. Every delay has 408 monthly selections over the 34-year evaluation.
 
-Metrics, daily backtests, audits, figures, the executed notebook and HTML report are saved under `results/spxt_walk_forward/`. The three-market DQN workflow remains separate.
+Metrics, daily backtests, audits, figures and the executed notebook are saved under `results/spxt_walk_forward/`. The DAX and Nikkei 225 histories start in 2002, too late for the 1990–2023 walk-forward, so the study uses only the S&P 500 file.
 
 The model uses log returns for features and strategy log Sharpe after costs for monthly λ selection. Portfolio metrics use simple returns and include Treasury income.

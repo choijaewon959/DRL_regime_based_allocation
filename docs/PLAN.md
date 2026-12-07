@@ -1,24 +1,27 @@
-﻿# Experiment and presentation plan
+# Experiment and presentation plan
 
 ## Research objective
 
-Evaluate whether a learned fractional allocation improves the risk–return trade-off after costs relative to a binary regime rule and a simple smoothing rule. A negative finding is informative if the experiment can distinguish weak timing from lower equity exposure, high turnover or unstable learning.
-
-The five-day design uses one environment, five discrete actions and a single tuned reward coefficient. A U.S. development study plus two domestic-market replications is feasible on CPU with overlapping training episodes. Available historical paths and the scarcity of independent crises limit the conclusions. The project compares realized strategies conditional on the supplied data.
+Test whether a DQN, trained walk-forward on the same delayed signal as Shu, Yu and Mulvey's jump-model rule, can match or beat that rule's risk-adjusted return on the S&P 500 over 1990–2023 after costs. A negative or tied result is informative if the study shows what the agent learned and where its return difference from JM comes from.
 
 ## Build and evaluation stages
 
 | Stage | Implementation and acceptance criterion |
 | --- | --- |
-| Data | Two-mode Bloomberg preparation. Each market pairs a domestic gross total-return index with a local three-month government yield. A live refresh must reproduce the saved-parquet inputs for the same dates. |
-| Signals | Compute causal downside and Sortino features. Fit the official two-state jump model on rolling 3,000-session windows with semiannual refits and fixed penalty 50. Perturbing future returns must preserve earlier signals. |
-| Control | Use five equity weights and a cash balance. Reconcile the environment and backtest against explicit trades, including drift, initial entry costs and drawdown. |
-| U.S. training | Compare three penalty coefficients across the requested seeds. Select by median validation Sharpe. Compare features, regime label, both market inputs and full portfolio state with the selected coefficient. |
-| External comparison | Refit separate DQNs in Germany and Japan using the U.S.-selected design and domestic training data. Keep the same action set, costs and held-out calendar period. |
-| Reporting | Generate metrics, equity and allocation paths, learning curves, regime-conditioned policy plots, a runnable notebook and a 10-minute slide deck. Keep model outputs local. |
+| Data | Prepare the Bloomberg snapshots with `src.international_data`. The notebook checks the SPXT dates, Treasury accrual and excess returns before any model runs. |
+| Signals | Replicate the paper's walk-forward JM: 3,000-session training windows, semiannual refits, monthly λ selection on eight years of past validation, one-day delay, 10 bp costs. Perturbing future returns must leave earlier signals unchanged. |
+| Control | One environment, six inputs, five discrete actions, two action meanings. Replaying a policy must reproduce the JM backtest's accounting exactly. Action 2 of the JM-adjusted design must reproduce JM 0/1. |
+| Training | A fresh network every January and July on the past eight years, 100,000 steps, target sync every 1,000 steps, five-times training cost. Fits are cached by data and code hash. |
+| Selection | Choose designs on 1990–2006 only. Report 2007–2023 and 1990–2023 once. |
+| Reporting | Seed-mean metrics by period, Sharpe range over five seeds, a bootstrap test against JM, departure from JM by regime, equity and allocation charts. Keep the notebook cleared in Git and outputs under `results/`. |
 
 ## Ten-minute talk
 
-Spend the first minute introducing the paper and the fractional smoothing benchmark. Spend three minutes on decision timing, portfolio state, reward shaping and the DQN update. Use four minutes for the validation protocol, learning curves and U.S. ablations. Use the last two minutes for cross-market evidence, its limitations, and one potential improvement justified by the results.
+1. **Paper and replication (1.5 min).** The JM 0/1 rule, its walk-forward λ selection and our replication against the paper's Table 4.
+2. **The MDP (2.5 min).** Timing, the six inputs, the two action meanings, the reward with its training-cost multiplier and the DQN update.
+3. **Protocol (1 min).** Walk-forward refits, the 1990–2006 / 2007–2023 split and five fixed seeds.
+4. **Results (3 min).** Both DQNs against JM and buy-and-hold by period, seed spread and the bootstrap test.
+5. **What the agent learned (1.5 min).** How often each DQN departs from JM, and the return gap split into bull and bear days.
+6. **Limits (0.5 min).** One market history, design choices made after research runs, and what would be needed to show a real edge.
 
-The baseline comparisons and reward/state ablations are the empirical core. A possible follow-up is a longer U.S. walk-forward study that refits agents at successive historical cutoffs. The current study evaluates frozen DQNs over one holdout. [Formal model](MDP.md) · [Three-market experiment protocol and dates](METHODOLOGY.md#chronological-splits)
+[Formal model](MDP.md) · [Experiment protocol](METHODOLOGY.md)
